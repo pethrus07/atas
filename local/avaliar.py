@@ -161,8 +161,8 @@ def avaliar(sessao, segs, ata, metricas, cfg, log=print):
         cmd += ["--model", cfg["claude_modelo"]]
     log(f"  Avaliação interna (Claude lendo código e memória; pode levar alguns minutos)…")
     t0 = time.time()
-    r = subprocess.run(cmd, input=texto.encode("utf-8"), capture_output=True, cwd=str(projetos),
-                       timeout=int(cfg.get("avaliar_timeout_s", 2400)))
+    r = _config.rodar_claude(cmd, cfg, log, input=texto.encode("utf-8"), capture_output=True,
+                             cwd=str(projetos), timeout=int(cfg.get("avaliar_timeout_s", 2400)))
     saida = r.stdout.decode("utf-8", "replace")
     try:
         dado = json.loads(saida)

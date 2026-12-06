@@ -241,8 +241,8 @@ def chamar_claude(texto_prompt, transcricao, cfg, log=print, esquema=None):
     t0 = time.time()
     # cwd descartável: nada de CLAUDE.md de projeto entrando na conversa
     with tempfile.TemporaryDirectory() as tmp:
-        r = subprocess.run(cmd, input=transcricao.encode("utf-8"), capture_output=True,
-                           cwd=tmp, timeout=int(cfg.get("claude_timeout_s", 1200)))
+        r = _config.rodar_claude(cmd, cfg, log, input=transcricao.encode("utf-8"), capture_output=True,
+                                 cwd=tmp, timeout=int(cfg.get("claude_timeout_s", 1200)))
     saida = r.stdout.decode("utf-8", "replace")
     try:
         dado = json.loads(saida)

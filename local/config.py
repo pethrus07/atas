@@ -102,3 +102,56 @@ def claude_cli(cfg):
                           "anthropic.claude-code-*", "resources", "native-binary", "claude.exe")
     candidatos = sorted(glob.glob(padrao), key=_versao)
     return candidatos[-1] if candidatos else None
+
+
+# --- contas do Claude Code -------------------------------------------------------------------
+# Em 27/11/2026 duas atas ficaram sem estrutura porque a conta padrão bateu o limite semanal
+# ("You've hit your weekly limit"), com outra conta logada e livre na mesma máquina
+# (~/.claude-conta2). Desde então o claude -p tenta a próxima conta quando a atual não pode responder.
+
+_SEM_VAGA = ("hit your", "usage limit", "weekly limit", "limit reached", "please run /login",
+             "invalid api key", "credit balance")
+
+
+def contas_claude(cfg):
+    """Pastas de configuração do Claude Code a tentar, na ordem. "" é a conta padrão (~/.claude).
+    Vem de 'claude_config_dirs' no config.json; sem a chave, a padrão e depois toda
+    ~/.claude-conta* que tenha login."""
+    if cfg.get("claude_config_dirs"):
+        return [str(p) for p in cfg["claude_config_dirs"]]
+    casa = pathlib.Path.home()
+    outras = sorted(str(p) for p in casa.glob(".claude-conta*") if (p / ".credentials.json").exists())
+    return [""] + outras
+
+
+def _sem_vaga(saida):
+    """True se a resposta do claude -p é a conta dizendo que não pode atender (limite ou login)."""
+    try:
+        dado = json.loads(saida)
+    except (json.JSONDecodeError, TypeError):
+        return False
+    if not isinstance(dado, dict) or not dado.get("is_error"):
+        return False
+    texto = str(dado.get("result") or "").lower()
+    return any(m in texto for m in _SEM_VAGA)
+
+
+def rodar_claude(cmd, cfg, log=print, **kw):
+    """subprocess.run do claude -p, conta por conta: se a conta responde limite ou falta de login e
+    há outra, tenta a outra. Devolve o resultado da última tentativa (quem chama trata o erro)."""
+    import subprocess
+    contas = contas_claude(cfg)
+    r = None
+    for i, pasta in enumerate(contas):
+        env = dict(os.environ)
+        if pasta:
+            env["CLAUDE_CONFIG_DIR"] = pasta
+        else:
+            env.pop("CLAUDE_CONFIG_DIR", None)
+        r = subprocess.run(cmd, env=env, **kw)
+        if i + 1 < len(contas) and _sem_vaga(r.stdout.decode("utf-8", "replace") if r.stdout else ""):
+            log(f"  conta do Claude {'padrão' if not pasta else pathlib.Path(pasta).name} sem vaga "
+                f"(limite ou login); tentando {pathlib.Path(contas[i + 1]).name or 'a padrão'}…")
+            continue
+        break
+    return r
