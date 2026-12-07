@@ -29,6 +29,7 @@ transcribes, and only keeps what it can quote.
    record.py       microphone + call audio -> .pcm on disk, chunk by chunk
    transcribe.py   Whisper large-v3-turbo (GPU) + vocabulary per meeting type
    diarize.py      separates the remote voices (own venv), with a cap
+   diar_nucleo.py  the expensive part of the separation, once, across processes (light mode on screen)
    estruturar.py   claude -p -> ata.json, audited by ata.py
    render.py       ata.md · ata.html · PDF · entregavel.pdf
    analise_fala.py speech review ("Raio-X", internal)
@@ -66,8 +67,8 @@ practice mode) is in Portuguese at [docs/USO.md](docs/USO.md).
 ## Tests
 
 ```
-python -m pytest tests -q                  # 211 tests, ~1 min
-python -m pytest tests -q -m "not lento"   # skips the ones that use Whisper, Chrome or a real device
+python -m pytest tests -q                  # 261 tests (8 slow)
+python -m pytest tests -q -m "not lento"   # 253 in ~25 s; skips the ones that use Whisper, Chrome, a real device or the voice models
 cd worker && npm test                      # 10 Worker tests (Miniflare)
 ```
 

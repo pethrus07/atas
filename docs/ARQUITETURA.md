@@ -97,7 +97,7 @@ atas/
 │   ├── wrangler.toml          conta FIXADA, D1, cron, ambiente homolog
 │   ├── package.json + test/   só para os testes (Miniflare); o deploy não tem build
 ├── claude/skills/ata/         a skill /ata (junction em ~/.claude/skills/ata)
-├── tests/                     pytest: 211 testes (6 lentos: fumaça, gravação, celular e atalho reais, -m lento)
+├── tests/                     pytest: 261 testes (8 lentos: fumaça, gravação, celular e atalho reais, e os 2 da separação com os modelos de verdade; -m lento)
 ├── atas-salvas/               FORA DO GIT — uma pasta por reunião (§8)
 ├── fala-analise/              FORA DO GIT — histórico e painel do Raio-X
 └── docs/                      este arquivo + BRIEFING-V2.md
@@ -128,7 +128,10 @@ checagem no meio) e o Pedro achou "um pouquinho too much" na primeira reunião r
    Audio") e alertas só quando existem: microfone mudo > 1 min, chamada muda > 3 min, canal
    que caiu ou trocou. Se os dois canais pararem, o topo vira **"✕ NÃO ESTÁ GRAVANDO"**.
 6. **Parar.** Fechar a janela pergunta antes. `parar()` fecha os canais e marca `gravado`.
-7. **`pipeline.processar()`** (§4) numa thread, com batida e trava.
+7. **`pipeline.processar()`** (§4) numa thread, com batida e trava. A tela "Gerando a ata" mostra a
+   etapa em curso, **quanto deve levar e quanto já passou** (`pipeline.estimar`, §6) e, enquanto a
+   transcrição roda, o link **Vou usar o PC agora: modo leve** (§6). Na daily, também a mensagem de
+   alongar.
 8. **Pronto.** O resultado da ata numa linha, só as etapas que **falharam** (o resto em
    "Detalhes"), "Ver a ata", "Abrir a pasta" (Explorer com o arquivo selecionado) e, em
    cliente, "Publicar para o cliente" e depois "Copiar link e senha".
@@ -141,7 +144,7 @@ checagem no meio) e o Pedro achou "um pouquinho too much" na primeira reunião r
 | Etapa | O que faz | Pula quando | Registro |
 |---|---|---|---|
 | `transcricao` | Whisper nos dois canais + diarização → `transcricao.json` | o arquivo já existe | modelo, dispositivo, trechos, segundos |
-| `falantes` | resultado da diarização | — | nº de remotos, modo (informado/teto/limiar), ou o erro |
+| `falantes` | resultado da diarização | — | nº de remotos, modo (informado/teto/limiar), ou o erro; `motor`, `segundos` e `leve` (§6) |
 | *(backup)* | `ata.md` com a transcrição, **antes** de Claude/rede/Chrome | — | — |
 | `estrutura` | `claude -p` → `ata.montar()` (auditoria) → `ata.json` | ata já estruturada; `estruturar: false` | contagens, custo, ou o motivo |
 | `render` / `pdf` | `ata.md`, `ata.html`, `ata.pdf`; em cliente estruturada, `entregavel.*` | — | arquivos |
@@ -311,7 +314,8 @@ que a auditoria não confere — só entram quando todos os falantes relevantes 
 
 | Onde | O quê | Quanto tempo | No git? |
 |---|---|---|---|
-| `atas-salvas/<id>/sessao.json` | contexto, estado, etapas, avisos, publicação (com a senha) | sempre | não |
+| `atas-salvas/<id>/sessao.json` | contexto, estado, etapas, avisos, publicação (com a senha); `processamento` = quanto a rodada inteira levou, a régua da previsão (§6) | sempre | não |
+| `atas-salvas/<id>/.diar-processos` | modo leve: quantos processos a separação pode usar agora (§6) | só enquanto a transcrição roda | não |
 | `atas-salvas/<id>/*.pcm` | áudio cru durante a gravação | até o Opus conferir | não |
 | `atas-salvas/<id>/audio/*.opus` | áudio compactado (~12 MB/100 min/canal) | **`audio_reter_dias` = 30**, depois apagado | não |
 | `atas-salvas/<id>/transcricao.json`, `ata.json`, `ata.*`, `entregavel.*` | transcrição, ata e renderizações | sempre (local) | não |

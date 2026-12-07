@@ -29,6 +29,7 @@ que tem citação.
    record.py       microfone + áudio da chamada -> .pcm no disco, bloco a bloco
    transcribe.py   Whisper large-v3-turbo (GPU) + vocabulário por tipo de reunião
    diarize.py      separa as vozes remotas (venv próprio), com teto
+   diar_nucleo.py  a parte cara da separação, uma vez só, em processos (modo leve na tela)
    estruturar.py   claude -p -> ata.json, auditada por ata.py
    render.py       ata.md · ata.html · PDF · entregavel.pdf
    analise_fala.py Raio-X da fala (interno)
@@ -66,8 +67,8 @@ em [docs/USO.md](docs/USO.md).
 ## Testes
 
 ```
-python -m pytest tests -q                  # 211 testes, ~1 min
-python -m pytest tests -q -m "not lento"   # pula os que usam Whisper, Chrome ou dispositivo real
+python -m pytest tests -q                  # 261 testes (8 lentos)
+python -m pytest tests -q -m "not lento"   # 253 em ~25 s; pula os que usam Whisper, Chrome, dispositivo real ou os modelos de voz
 cd worker && npm test                      # 10 testes do Worker (Miniflare)
 ```
 

@@ -54,6 +54,12 @@ não no principal (§5 e §14).
   DELETE das 2 linhas órfãs de julho sem sessão local. Conferido: `GET /api/atas` = 0 e `/r/<id>` = 404.
   As 3 atas com publicação `pendente` **ficam locais**: não ofereça publicar. `legado-proteger` não
   tem mais alvo. O código de publicação continua lá, sem uso.
+- **Separação de vozes no motor `nucleo` desde 07/12/2026**: a parte cara roda uma vez, em 8
+  processos, com os mesmos turnos da biblioteca, que ficou de reserva automática. A tela "Gerando a
+  ata" tem o **modo leve** (3 processos, troca na hora) e a previsão de tempo em toda reunião
+  (`docs/ARQUITETURA.md` §6, `docs/MELHORIAS.md` §23). Mudança em `local/` só vale depois de fechar
+  e abrir a janela do Ágora. **Nunca tocar numa ata em andamento** nem disputar processador com ela:
+  antes de medir qualquer coisa, olhar o fim de `local/atas.log` e o `estado` da última sessão.
 - Login padrão do wrangler desta máquina = conta pessoal (`docs/ARQUITETURA.md` §14); o
   `wrangler.toml` tem `account_id` fixo, então deploy com o login errado falha. Antes de afirmar algo
   sobre o que está no ar, conferir com `npx wrangler deployments list` e `GET /api/atas`.
