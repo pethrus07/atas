@@ -212,7 +212,7 @@ Sinapse, repos, atas) com resposta de até 2 linhas e fonte, ou "não sei" (só 
   ~1h58. Decidir com o uso se sobe o teto, aperta o filtro ou reserva chamadas para pergunta.
 - Atraso medido de ~40–60 s da fala ao cartão (janela do ao vivo + 7–10 s do Claude).
 
-## 23. Velocidade do processamento depois da reunião (07/12/2026) · ✅ · ⏳ falta medir de ponta a ponta numa reunião real
+## 23. Velocidade do processamento depois da reunião (07/12/2026) · ✅ medido numa reunião real · ⏳ modo leve ainda não usado numa
 Pedido do Pedro: "está funcionando plenamente, mas muito lento; estou tendo reuniões muito longas".
 **Medido antes de mexer** (reunião de 62 min, 07/12, 09:00): transcrição 3 min (12%), **separação de
 participantes 20 min 36 s (78%)**, ata com o Claude 2 min 35 s (10%). O Whisper não é o gargalo. Na
@@ -261,8 +261,8 @@ diferença no caminho: 1 a 8 turnos em 228, até copiar o desempate do `std::par
 
 Leitura: de 18 a 20 minutos para 2 min 40 s a 4 min, conforme o notebook estiver quente. Os turnos são
 idênticos, então a ata não muda. A separação deixou de ser o gargalo: fica do tamanho da transcrição
-(3 min), e as duas rodam juntas. **Não medido de ponta a ponta com o Whisper de verdade**; a primeira
-reunião real mostra no log (`separação em Ns, motor nucleo`).
+(3 min), e as duas rodam juntas. A medição de ponta a ponta, com o Whisper de verdade, está em
+"Primeira reunião real", abaixo.
 
 Outras conferências de igualdade, todas idênticas turno a turno: reunião pública de 14 min em 4 cortes
 (228, 166, 166 e 166 turnos); trecho real de 10 min em 3 cortes (172, 101, 106); trecho de 1 min; e o
@@ -283,6 +283,53 @@ O que isso exige e como desligar:
   motivo em `diarizacao.motor_erro`. `"diar_motor": "biblioteca"` no config força o caminho antigo.
 - **Ao atualizar o sherpa-onnx**, rodar `python diarize.py conferir <audio>` no venv `diar`: roda os
   dois motores e diz se os turnos saem iguais. O miolo copia as contas da versão 1.13.4.
+
+### Primeira reunião real, modo leve e previsão de tempo (07/12, 16:30 em diante) · ✅
+**Medido de ponta a ponta** na reunião de 68 min das 16:30 (Parresia, não daily, 4 vozes, modo `teto`):
+
+| Reunião de 07/12 | Duração | Transcrição + separação | Do Parar até a ata pronta |
+|---|---|---|---|
+| 09:00, daily, caminho antigo | 62 min | 23 min 44 s | 27 min 34 s |
+| 10:07, daily, caminho antigo | 98 min | 65 min 56 s | 71 min 26 s |
+| 16:30, reunião, **motor `nucleo`** | 68 min | **6 min 44 s** (separação 333 s) | **13 min 55 s** (com 2 min de avaliação interna) |
+
+A comparação não é exata (as duas da manhã eram daily, com teto de 12 vozes; a da tarde, não), mas a
+ordem de grandeza é essa. O log confirmou `motor nucleo`. Os 333 s da separação, contra 159 a 249 s
+medidos com ela sozinha, são o preço de rodar junto com o Whisper.
+
+Retorno do Pedro na hora: **"meu PC está falecendo"** (8 processos a 100%: processador em 92% por 5 min;
+a prioridade abaixo do normal não bastou) e **"o contador de tempo sumiu"** (o aviso "leva uns N min" só
+existia na daily, e a conta era metade da duração, já velha). Pedido: escolher conforme o momento.
+
+- **Modo leve.** Na tela "Gerando a ata", o link "Vou usar o PC agora: modo leve" baixa a separação de
+  8 para `diar_nucleos_leve` (3) processos **na hora, com ela já rodando**, e outro clique solta. Não é
+  uma pergunta antes de começar: a ata parte no rápido e nada espera resposta. Por baixo: a janela
+  grava o número em `.diar-processos`, na pasta da sessão; o `diar_nucleo.py` relê o arquivo a cada
+  tarefa e só mantém no ar essa quantidade (os outros processos dormem). O link some quando a
+  transcrição termina, e cada ata começa no rápido de novo.
+  **Medido** (trecho real de 10 min, parâmetros da daily, máquina ociosa com 11% de uso de base):
+
+  | | Tempo | Processador durante |
+  |---|---|---|
+  | Rápido (8 processos) | 20,7 s | 65 a 80% |
+  | Leve (3) desde o começo | 33,4 e 38,7 s | 28 a 36% |
+  | Liga o leve aos 8 s | 28,1 e 38,4 s | cai de ~65% para ~28% em 1 s |
+  | Solta aos 8 s | 28,7 s | sobe de ~30% para ~75% em 1 s |
+
+  Turnos **idênticos** em todas as rodadas (109), comparados com o rápido; o teste lento de
+  `tests/test_modo_leve.py` repete a prova com 1 processo. Custo do leve: a separação leva de 1,6 a
+  1,9 vez o tempo. **Não usado ainda numa reunião real, com o Whisper junto.** No motor `biblioteca`
+  (a reserva) o modo leve não tem efeito.
+- **Previsão em toda reunião.** A tela mostra "Deve levar uns N min · passaram M:SS" em qualquer tipo.
+  A conta sai do tempo real: no fim de cada rodada completa o `sessao.json` ganha `processamento`
+  (`segundos`, `audio_s`, `motor`, `leve`, `daily`) e `pipeline.estimar` usa a mediana das 5 últimas
+  do mesmo jeito (daily ou não, rápido ou leve; fora as que caíram na reserva e as de menos de 5 min).
+  Sem histórico vale o palpite de 0,2 vez a duração (os 13 min 55 s para 68 min acima); o do modo leve,
+  0,25, é conta, não medição. A daily usa o mesmo palpite até a primeira daily no motor novo. A
+  mensagem de alongar da daily ficou, sem o número.
+- Achado da conferência por foto da tela: o primeiro texto do link ligado passava da largura da janela
+  e saía cortado; encurtado. E o teste do intervencionista escrevia no `atas.log` de verdade a cada
+  rodada da suíte (as linhas `alinhamento-valter` do log são de teste, não de reunião); corrigido.
 
 ### O que foi testado e descartado
 - **Aproximar a segunda passada** (fundir os grupos mais parecidos, âncoras nos grupos relevantes, um

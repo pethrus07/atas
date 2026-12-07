@@ -43,6 +43,44 @@ class Ocupada(RuntimeError):
     pass
 
 
+# ── quanto tempo a reunião leva para virar ata ───────────────────────────────────
+# Parte do tempo real das últimas atas (`processamento` no sessao.json, gravado no fim de processar).
+# Sem histórico, vale o palpite: em 07/12/2026 uma reunião de 68 min virou ata em 13 min 55 s com a
+# separação no motor 'nucleo' e modo rápido (razão 0,205). O modo leve não foi medido ainda: 0,25 é
+# conta (a separação é ~40% do total e fica ~1,5x mais lenta com 3 processos), não medição.
+RAZAO_PADRAO = {False: 0.2, True: 0.25}
+ESTIMATIVA_MINIMA_S = 120
+_CURTA_S = 300                   # reunião de menos de 5 min: o custo fixo domina, não serve de régua
+
+
+def estimar(s, raiz=None, olhar=40, usar=5):
+    """Quanto esta reunião deve levar para virar ata: {"rapido": seg, "leve": seg, "base": n}.
+    `base` = quantas atas anteriores do mesmo jeito (daily ou não, motor 'nucleo') entraram na conta
+    do modo rápido; 0 = palpite de RAZAO_PADRAO. Olha só as `olhar` sessões mais recentes."""
+    import statistics
+    dur = s.duracao_s()
+    daily = fora_da_medicao(s)
+    raiz = raiz or s.pasta.parent
+    razoes = {False: [], True: []}
+    try:
+        pastas = sorted((p for p in raiz.iterdir() if p.is_dir() and p != s.pasta), reverse=True)
+    except OSError:
+        pastas = []
+    for p in pastas[:olhar]:
+        pr = (ler_json(p / "sessao.json") or {}).get("processamento") or {}
+        if (not pr.get("segundos") or (pr.get("audio_s") or 0) < _CURTA_S
+                or pr.get("motor") == "biblioteca" or bool(pr.get("daily")) != daily):
+            continue
+        leve = bool(pr.get("leve"))
+        if len(razoes[leve]) < usar:
+            razoes[leve].append(pr["segundos"] / pr["audio_s"])
+    rapido = statistics.median(razoes[False]) if razoes[False] else RAZAO_PADRAO[False]
+    leve = (statistics.median(razoes[True]) if razoes[True]
+            else rapido * RAZAO_PADRAO[True] / RAZAO_PADRAO[False])
+    return {"rapido": max(ESTIMATIVA_MINIMA_S, round(dur * rapido)),
+            "leve": max(ESTIMATIVA_MINIMA_S, round(dur * leve)), "base": len(razoes[False])}
+
+
 class Trava:
     """Lock por sessão com O_EXCL. Lock de processo morto (batida parada) é retomado."""
 
@@ -233,6 +271,7 @@ def processar(s, cfg=None, log=print, forcar=(), estruturar=None, publicar_=None
     import transcribe
 
     cfg = cfg or _config.carregar()
+    t_proc, audio_s, feita = time.time(), s.duracao_s(), None      # feita = a diarização desta rodada
     with Trava(s), Batedor(s):
         s.estado("processando")
 
@@ -245,6 +284,10 @@ def processar(s, cfg=None, log=print, forcar=(), estruturar=None, publicar_=None
                 s.estado("falhou")
                 return s.m["etapas"]
             r = _rodar(s, "transcricao", lambda: transcribe.transcrever_sessao(s, cfg, log), log)
+            try:                                  # o modo leve vale para esta rodada, não para a próxima
+                transcribe.modo_leve(s, cfg, False)
+            except OSError:
+                pass
             if r is None:
                 s.estado("falhou")
                 return s.m["etapas"]
@@ -263,10 +306,11 @@ def processar(s, cfg=None, log=print, forcar=(), estruturar=None, publicar_=None
             else:
                 s.etapa("transcricao", "falhou", "nenhuma fala reconhecida no áudio — o áudio "
                         "fica guardado; confira o microfone e a saída de som")
-            d = info.get("diarizacao") or {}
+            d = feita = info.get("diarizacao") or {}
             s.etapa("falantes", {"falhou": "falhou", "ok": "ok"}.get(d.get("status"), "pulada"),
                     d.get("detalhe") or d.get("motivo") or
-                    f"{d.get('falantes', 1)} remoto(s) · {d.get('modo', '—')}")
+                    f"{d.get('falantes', 1)} remoto(s) · {d.get('modo', '—')}",
+                    **{k: d[k] for k in ("motor", "segundos", "leve") if d.get(k) is not None})
             if a is not None:
                 _backup_ata(s)
             a = None
@@ -371,6 +415,11 @@ def processar(s, cfg=None, log=print, forcar=(), estruturar=None, publicar_=None
             _rodar(s, "avaliacao", _av, log)
 
         falhas = [k for k, v in s.m["etapas"].items() if v.get("status") == "falhou"]
+        # a régua da estimativa (estimar): só a rodada inteira, da transcrição à ata estruturada
+        if feita is not None and not falhas and s.status_etapa("estrutura") == "ok":
+            s.m["processamento"] = {"segundos": round(time.time() - t_proc), "audio_s": round(audio_s, 1),
+                                    "motor": feita.get("motor"), "leve": bool(feita.get("leve")),
+                                    "daily": bool(fora_da_medicao(s))}
         s.m["processado_em"] = agora_iso()
         s.estado("pronto" if not falhas else "pronto_com_falhas")
     return s.m["etapas"]

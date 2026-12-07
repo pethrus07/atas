@@ -155,7 +155,7 @@ def falsos(monkeypatch, tmp_path):
               {"start": 13, "end": 19, "speaker": 1}, {"start": 20, "end": 27, "speaker": 0}]
     chamadas = {}
 
-    def diarizar(arq, thr, n, mx, py=None, referencia=None):
+    def diarizar(arq, thr, n, mx, py=None, referencia=None, controle=None):   # controle = modo leve (07/12)
         chamadas.update(n=n, referencia=referencia)
         return {"turnos": turnos, "falantes": 2, "modo": "informado", "brutos": 2,
                 "similaridade": {"1": 0.68, "0": 0.21}}

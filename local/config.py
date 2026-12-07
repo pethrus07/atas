@@ -41,8 +41,12 @@ PADROES = {
     #   diar_nucleos     = quantos núcleos ela usa (None = metade dos lógicos, no máximo 8).
     #   diar_em_paralelo = começa junto com a transcrição (ela usa o processador; o Whisper, a placa
     #                      de vídeo), em vez de esperar a transcrição acabar.
+    #   diar_nucleos_leve = quantos núcleos ela usa no MODO LEVE, que o Pedro liga na tela "Gerando a
+    #                      ata" quando vai usar o PC (com 8 a máquina ficou travada por 5 min). Troca na
+    #                      hora, no meio da separação; a ata demora mais e sai igual.
     "diar_motor": "nucleo",
     "diar_nucleos": None,
+    "diar_nucleos_leve": 3,
     "diar_em_paralelo": True,
     "microfone": None,
     # ata estruturada pelo Claude

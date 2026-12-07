@@ -651,16 +651,24 @@ class App(tk.Tk):
         ttk.Label(f, text="Gerando a ata", style="T.TLabel").pack(anchor="w")
         ttk.Label(f, text=f"{s.m.get('titulo')} · {round(s.duracao_s() / 60)} min",
                   style="Sub.TLabel", wraplength=_p(370)).pack(anchor="w", pady=(0, _p(20)))
-        # daily: a ata demora ~30 min; a janela manda o Pedro alongar enquanto espera (09/11/2026)
+        # daily: a janela manda o Pedro alongar enquanto espera (09/11/2026)
         import daily as _daily
-        espera = _daily.mensagem_de_espera(s.m.get("formato"), round(s.duracao_s() / 60))
+        espera = _daily.mensagem_de_espera(s.m.get("formato"))
         if espera:
             ttk.Label(f, text=espera, style="T.TLabel", wraplength=_p(370)).pack(anchor="w", pady=(0, _p(12)))
+        # previsão em toda reunião + quanto já passou (07/12/2026): sai do tempo real das últimas atas
+        self.l_prev = ttk.Label(f, text="", style="Texto.TLabel", wraplength=_p(370))
+        self.l_prev.pack(anchor="w", pady=(0, _p(6)))
         self.l_msg = ttk.Label(f, text="Começando…", style="Sub.TLabel", wraplength=_p(370))
         self.l_msg.pack(anchor="w")
         barra = ttk.Progressbar(f, mode="indeterminate")
         barra.pack(fill="x", pady=(_p(10), 0))
         barra.start(12)
+        # modo leve (07/12/2026): a separação de vozes ocupa 8 núcleos e trava o PC; um clique baixa
+        # para `diar_nucleos_leve` na hora, e outro solta de novo. Some quando a transcrição acaba.
+        self.l_leve = self._link(f, "", self._alternar_leve)
+        self.l_leve.pack(anchor="w", pady=(_p(14), 0))
+        self._espera_inicio(s)
 
         def log(msg):
             _log(msg)
@@ -680,6 +688,58 @@ class App(tk.Tk):
             finally:
                 self.q.put(lambda: self.pronto(s))
         threading.Thread(target=rodar, daemon=True).start()
+
+    # ── a espera: previsão, tempo passado e modo leve ──────────────────────────
+    TXT_LEVE_OFF = "Vou usar o PC agora: modo leve"
+    TXT_LEVE_ON = "Modo leve ligado. Voltar ao rápido"      # curto: o anterior passava da largura da janela
+
+    def _espera_inicio(self, s):
+        import pipeline
+        import transcribe
+        self._espera = {"t0": time.time(), "leve": False, "prev": None, "link": True}
+        try:
+            transcribe.modo_leve(s, self.cfg, False)        # cada ata começa no rápido
+            self._espera["prev"] = pipeline.estimar(s)
+        except Exception:
+            _log(traceback.format_exc())                    # previsão é enfeite: nunca segura a ata
+        self.l_leve.configure(text=self.TXT_LEVE_OFF)
+        self._espera_tique()
+
+    def _alternar_leve(self):
+        import transcribe
+        e = self._espera
+        if not (self.processando and e["link"]):
+            return
+        e["leve"] = not e["leve"]
+        try:
+            transcribe.modo_leve(self.s, self.cfg, e["leve"])
+        except OSError as erro:
+            e["leve"] = not e["leve"]
+            _log(f"modo leve: não consegui gravar o controle ({erro})")
+            return
+        _log(f"modo leve {'ligado' if e['leve'] else 'desligado'} em {self.s.id}")
+        self.l_leve.configure(text=self.TXT_LEVE_ON if e["leve"] else self.TXT_LEVE_OFF)
+        self._espera_texto()
+
+    def _espera_texto(self):
+        e = self._espera
+        dec = int(time.time() - e["t0"])
+        passou = f"passaram {dec // 60}:{dec % 60:02d}"
+        if e["prev"]:
+            est = max(1, round(e["prev"]["leve" if e["leve"] else "rapido"] / 60))
+            passou = f"Deve levar uns {est} min · {passou}"
+        self.l_prev.configure(text=passou[0].upper() + passou[1:])
+
+    def _espera_tique(self):
+        if not self.processando or not self.l_prev.winfo_exists():
+            return
+        e = self._espera
+        # a separação de vozes termina junto com a transcrição: daí em diante o modo leve não muda nada
+        if e["link"] and self.s.caminho("transcricao.json").exists():
+            e["link"] = False
+            self.l_leve.pack_forget()
+        self._espera_texto()
+        self.after(500, self._espera_tique)
 
     def _cartao_fala(self, f, s):
         """Raio-X da Fala na tela final (v2.1). A v2 calculava e não mostrava nada; o Pedro achou

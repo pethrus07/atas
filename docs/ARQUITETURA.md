@@ -227,6 +227,19 @@ entra sozinho de reserva se o miolo não puder rodar (o log avisa e o motivo fic
 `diarizacao.motor_erro`). O miolo copia as contas do C++ da versão 1.13.4, por isso os turnos saem
 idênticos; `python diarize.py conferir <audio>` (no venv `diar`) roda os dois e compara.
 
+**Modo leve** (07/12/2026). Os 8 processos do `nucleo` deixam o PC pesado por alguns minutos. O link
+"Vou usar o PC agora: modo leve" da tela "Gerando a ata" grava `3` (`diar_nucleos_leve`) no arquivo
+`.diar-processos` da pasta da sessão (`transcribe.modo_leve`); o caminho dele vai ao `diarize.py` em
+`ATAS_DIAR_CONTROLE`, e o `diar_nucleo.py` relê o arquivo a cada tarefa e mantém no ar só essa
+quantidade. Vale na hora, nos dois sentidos, com a separação já rodando, e não muda os turnos. O
+`pipeline` apaga o arquivo quando a transcrição termina: cada ata começa no rápido. A saída traz
+`motor_processos: {teto, minimo}`; `minimo < teto` vira `diarizacao.leve` e `etapas.falantes.leve`.
+
+**Previsão de tempo.** No fim de uma rodada completa (transcreveu e estruturou, sem falha) o
+`sessao.json` ganha `processamento: {segundos, audio_s, motor, leve, daily}`. `pipeline.estimar(s)`
+devolve `{rapido, leve, base}` em segundos pela mediana das 5 últimas atas do mesmo jeito; `base: 0`
+= palpite (`RAZAO_PADRAO`). A tela mostra em toda reunião, com o tempo passado.
+
 **Como o número de falantes remotos é decidido:**
 
 | Participantes informados na partida | O que acontece |
@@ -336,6 +349,7 @@ obrigatória para gravar.**
 | `diar_python` | venv `diar` | interpretador da diarização |
 | `diar_motor` | `nucleo` | `nucleo` = uma passada, em processos; `biblioteca` = o caminho antigo (também a reserva automática). Mesmos turnos, §6 |
 | `diar_nucleos` | metade dos núcleos lógicos, até 8 | quantos processos a separação usa |
+| `diar_nucleos_leve` | `3` | quantos ela usa no modo leve, ligado na tela "Gerando a ata" (§6) |
 | `diar_em_paralelo` | `true` | a separação começa junto com a transcrição |
 | `microfone` | — | trecho do nome do microfone preferido |
 | `estruturar` | `true` | chamar o Claude no fim |

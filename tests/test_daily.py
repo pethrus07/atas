@@ -281,7 +281,7 @@ def test_transcricao_da_daily_diariza_com_parametros_proprios(raiz, monkeypatch)
     monkeypatch.setattr(_audio, "ler_audio", lambda p: np.zeros(16000, dtype="float32"))
     chamadas = []
 
-    def diar(arq, thr, n, mx, py=None, referencia=None, **teto):
+    def diar(arq, thr, n, mx, py=None, referencia=None, controle=None, **teto):   # controle = modo leve (07/12)
         chamadas.append((n, mx, teto))
         return {"turnos": [{"start": 0, "end": 4, "speaker": 0}], "falantes": 1, "modo": "teto", "brutos": 9}
     monkeypatch.setattr(transcribe, "_diarizar", diar)
@@ -446,9 +446,7 @@ def test_rodada_que_discorda_do_nome_deduzido_vira_lacuna(raiz):
 
 
 def test_mensagem_de_espera_so_na_daily_e_manda_alongar():
-    m = daily.mensagem_de_espera("daily", 64)
-    assert "alonga" in m and "32 min" in m
-    assert "10 min" in daily.mensagem_de_espera("daily", 4), "piso de 10 min"
-    assert "20 min" in daily.mensagem_de_espera("daily", None), "sem duração assume 40 min"
-    assert daily.mensagem_de_espera("reunião", 64) is None
-    assert daily.mensagem_de_espera(None, 64) is None
+    m = daily.mensagem_de_espera("daily")
+    assert "alonga" in m and " min" not in m, "a previsão de tempo agora é da janela (pipeline.estimar), em toda reunião"
+    assert daily.mensagem_de_espera("reunião") is None
+    assert daily.mensagem_de_espera(None) is None

@@ -491,12 +491,12 @@ def buscar(ata, segs, termo, pessoa=None, frente=None):
     return out
 
 
-def mensagem_de_espera(formato, duracao_min=None):
-    """O que a janela "Gerando a ata" mostra enquanto espera (09/11/2026, pedido do Pedro): na daily a
-    ata leva uns 30 min (transcrição + vozes na CPU; medido 18 min para 41 min e 31 min para 64 min),
-    então em vez de ficar olhando a barra, ele levanta e alonga. Fora da daily não há mensagem."""
+def mensagem_de_espera(formato):
+    """O que a janela "Gerando a ata" mostra enquanto espera (09/11/2026, pedido do Pedro): em vez de
+    ficar olhando a barra, ele levanta e alonga. Fora da daily não há mensagem. O tempo previsto saiu
+    daqui em 07/12/2026: a janela mostra a estimativa em toda reunião (pipeline.estimar), e o "metade
+    da duração" que estava aqui ficou velho quando a separação de vozes caiu de 20 min para 5."""
     if formato != "daily":
         return None
-    est = max(10, round((duracao_min or 40) * 0.5))
-    return (f"A daily leva uns {est} min para virar ata. Aproveita: levanta, alonga pescoço, ombros, "
-            "punhos e costas, e bebe um copo de água. O aviso chega quando terminar.")
+    return ("Enquanto a ata da daily não sai, aproveita: levanta, alonga pescoço, ombros, punhos e "
+            "costas, e bebe um copo de água. O aviso chega quando terminar.")

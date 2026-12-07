@@ -42,6 +42,10 @@ desligada desde 22/10/2026 (decisão do Pedro).
 4. **Parar e gerar a ata.** Em reunião de cliente, **Publicar para o cliente** sobe a página
    com senha: só se você mandar. **Desde 22/10/2026 a publicação não é usada** (decisão sua): as atas
    ficam só na máquina e o Worker está vazio.
+   Enquanto a ata sai, a tela mostra **quanto deve levar e quanto já passou** (a conta vem do tempo
+   real das últimas atas). A separação de vozes ocupa boa parte do processador por alguns minutos:
+   se você for usar o PC nessa hora, clique em **Vou usar o PC agora: modo leve**. Vale na hora, a
+   ata demora um pouco mais e sai igual; outro clique volta ao rápido. Cada ata começa no rápido.
 5. No Claude: **`/ata`**: confirma quem é quem, fecha lacunas e recebe as propostas de
    memória, Sinapse, log de decisões e ClickUp (nada é publicado sem o seu sim).
 

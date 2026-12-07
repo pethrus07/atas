@@ -266,11 +266,32 @@ def _passada(modelo, audio, falante, hotwords=None, idioma="pt", condicionar=Fal
     return out
 
 
+CONTROLE_DIAR = ".diar-processos"      # na pasta da sessão: quantos processos a separação pode usar agora
+NUCLEOS_LEVE = 3
+
+
+def modo_leve(sessao, cfg, ligado):
+    """Liga ou desliga o modo leve da separação de vozes desta sessão, e vale NA HORA, mesmo com a
+    separação já rodando (07/12/2026, pedido do Pedro: com 8 processos o PC ficou travado enquanto a
+    ata saía; quando ele vai usar a máquina, a separação passa a ocupar `diar_nucleos_leve` núcleos e
+    demora mais; o resultado é o mesmo). Sem o arquivo, a separação usa tudo (`diar_nucleos`)."""
+    p = sessao.caminho(CONTROLE_DIAR)
+    if ligado:
+        p.write_text(str(max(1, int((cfg or {}).get("diar_nucleos_leve") or NUCLEOS_LEVE))), encoding="ascii")
+    else:
+        p.unlink(missing_ok=True)
+
+
+def em_modo_leve(sessao):
+    return sessao.caminho(CONTROLE_DIAR).exists()
+
+
 def _diarizar(arquivo, threshold, num_speakers, max_falantes, diar_py=None, referencia=None,
-              fatia_min=None, min_seg=None):
+              fatia_min=None, min_seg=None, controle=None):
     """Roda diarize.py no venv separado. Devolve o dict de saída, ou levanta com o motivo.
     `referencia`: wav com a voz do Pedro → a saída traz `similaridade` por grupo (áudio do celular).
-    `fatia_min`/`min_seg`: o teto da daily; None = o da reunião normal (a linha de comando não muda)."""
+    `fatia_min`/`min_seg`: o teto da daily; None = o da reunião normal (a linha de comando não muda).
+    `controle`: o arquivo do modo leve (ver modo_leve), relido pela separação enquanto ela roda."""
     py = pathlib.Path(diar_py) if diar_py else _DIAR_PY
     if not py.exists():
         raise RuntimeError(f"venv da diarização não encontrado: {py}")
@@ -280,7 +301,8 @@ def _diarizar(arquivo, threshold, num_speakers, max_falantes, diar_py=None, refe
         if not referencia:
             cmd.append("")                            # posição da referência vazia
         cmd += [str(fatia_min if fatia_min is not None else ""), str(min_seg if min_seg is not None else "")]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+    env = {**os.environ, "ATAS_DIAR_CONTROLE": str(controle)} if controle else None
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, env=env)
     for ln in reversed((r.stdout or "").splitlines()):
         ln = ln.strip()
         if ln.startswith("{"):
@@ -305,7 +327,8 @@ def _separar(fonte_loop, audio_loop, n, sessao, cfg):
             _audio.escrever_wav(tmp, audio_loop)
             arq = tmp
         thr, mx, fmin, smin = params_diar(sessao, cfg)
-        res = _diarizar(arq, thr, n, mx, cfg.get("diar_python"), **_teto(fmin, smin))
+        res = _diarizar(arq, thr, n, mx, cfg.get("diar_python"), controle=sessao.caminho(CONTROLE_DIAR),
+                        **_teto(fmin, smin))
         return res, (thr, mx, fmin, smin), round(time.time() - t0, 1)
     finally:
         if tmp and tmp.exists():
@@ -421,7 +444,8 @@ def transcrever_celular(sessao, cfg, log=print):
         try:
             _audio.escrever_wav(tmp, x)
             thr, mx, fmin, smin = params_diar(sessao, cfg)
-            res = _diarizar(tmp, thr, n, mx, cfg.get("diar_python"), referencia=ref, **_teto(fmin, smin))
+            res = _diarizar(tmp, thr, n, mx, cfg.get("diar_python"), referencia=ref,
+                            controle=sessao.caminho(CONTROLE_DIAR), **_teto(fmin, smin))
             rot = rotular_participantes(segs, res.get("turnos"), prefixo="Falante", ordem_out=ordem)
             sims = {f"Falante {ordem[int(k)]}": v for k, v in (res.get("similaridade") or {}).items()
                     if int(k) in ordem}
@@ -559,13 +583,19 @@ def transcrever_sessao(sessao, cfg, log=print):
                 # uma passada inteira por corte). Os turnos são os mesmos; o tempo, não.
                 if res.get("motor"):
                     diar["motor"] = res["motor"]
+                # modo leve: a separação rodou com menos processos do que podia, pelo menos num trecho
+                pr = res.get("motor_processos") or {}
+                if pr:
+                    diar["processos"] = pr
+                    diar["leve"] = pr.get("minimo", 0) < pr.get("teto", 0)
                 if res.get("motor_erro"):
                     diar["motor_erro"] = res["motor_erro"]
                     log(f"    ⚠ separação rápida indisponível, usei o caminho antigo, mais lento "
                         f"(o resultado é o mesmo): {res['motor_erro']}")
                 log(f"    {rot} participante(s) remoto(s) ({res.get('modo')}; "
                     f"agrupamento bruto: {res.get('brutos')}; separação em {seg_diar:.0f}s"
-                    + (f", motor {res['motor']}" if res.get("motor") else "") + ")")
+                    + (f", motor {res['motor']}" if res.get("motor") else "")
+                    + (", modo leve" if diar.get("leve") else "") + ")")
             except Exception as e:
                 diar = {"status": "falhou", "detalhe": f"{type(e).__name__}: {e}"[:500]}
                 log(f"    ⚠ diarização falhou — todos do outro lado ficam 'Participante': {e}")

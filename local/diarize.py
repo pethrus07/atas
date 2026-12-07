@@ -12,6 +12,7 @@ Uso (CLI): python diarize.py <audio.pcm|audio.wav> [threshold] [num_speakers] [m
 Saída (stdout, última linha): JSON
     {"turnos": [{start, end, speaker}], "falantes": N, "modo": "...", "brutos": M,
      "motor": "nucleo" | "biblioteca", "motor_segundos": {...}, "motor_erro": "..." (se caiu na reserva),
+     "motor_processos": {"teto": 8, "minimo": 3},   ← minimo < teto = rodou no modo leve (ATAS_DIAR_CONTROLE)
      "similaridade": {speaker: cosseno com a voz de referência}}   ← só com referência
 
 Dois motores, mesmos turnos (07/12/2026): 'nucleo' (padrão, diar_nucleo.py) faz a parte cara uma vez,
@@ -169,13 +170,24 @@ class Separador:
     def __init__(self, caminho, audio, threshold):
         self.audio, self.threshold = audio, threshold
         self.prep, self.motor, self.erro, self.tempos = None, "biblioteca", None, None
+        self.processos = None           # {"teto", "minimo"}: minimo < teto = rodou aliviada (modo leve)
         if motor_pedido() != "nucleo":
             return
         try:
             import diar_nucleo
-            self.prep = diar_nucleo.preparar(caminho, nucleos())
+            # modo leve (07/12/2026): quem chamou aponta um arquivo com quantos processos podem
+            # trabalhar agora; ele é relido durante a separação (diar_nucleo.limite_do_arquivo)
+            controle = (os.environ.get("ATAS_DIAR_CONTROLE") or "").strip()
+            if controle:
+                self.prep = diar_nucleo.preparar(caminho, nucleos(),
+                                                 diar_nucleo.limite_do_arquivo(controle, nucleos()))
+            else:
+                self.prep = diar_nucleo.preparar(caminho, nucleos())
             if self.prep is not None:
                 self.motor, self.tempos, self._nucleo = "nucleo", self.prep["tempos"], diar_nucleo
+                if self.prep.get("processos"):
+                    self.processos = {"teto": self.prep["processos"],
+                                      "minimo": self.prep.get("processos_minimo", self.prep["processos"])}
             else:
                 self.erro = "áudio curto ou fora de PCM mono de 16 bits a 16 kHz"
         except Exception as e:                        # o miolo é só velocidade: nunca derruba a separação
@@ -213,6 +225,8 @@ def diarizar(caminho, threshold=0.5, num_speakers=-1, max_falantes=6, referencia
     res["motor"] = sep.motor
     if sep.tempos:
         res["motor_segundos"] = sep.tempos
+    if sep.processos:
+        res["motor_processos"] = sep.processos
     if sep.erro and motor_pedido() == "nucleo":
         res["motor_erro"] = sep.erro
     if referencia:

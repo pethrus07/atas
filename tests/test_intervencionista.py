@@ -337,6 +337,7 @@ def test_ligar_no_meio_liga_o_ao_vivo_e_comeca_de_agora(sessao, monkeypatch, tmp
     import ao_vivo
     import app
     monkeypatch.setenv("SINAPSE_VAULT", str(tmp_path / "vazio"))
+    monkeypatch.setattr(app, "LOG", tmp_path / "atas.log")     # o log da janela de teste não vai para o atas.log real
     ligados = []
 
     class AoVivoFalso:

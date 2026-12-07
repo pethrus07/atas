@@ -308,8 +308,46 @@ def _vetoriza(lote):
     return out
 
 
-def preparar(caminho, processos):
+def limite_do_arquivo(caminho, teto):
+    """Devolve a função que diz quantos processos podem trabalhar AGORA: o número escrito em
+    `caminho`, entre 1 e `teto`; sem arquivo ou com outra coisa escrita, o teto. É relido a cada
+    tarefa, então dá para aliviar o PC (ou soltar de novo) no meio da separação: a janela escreve o
+    número quando o Pedro liga o modo leve (07/12/2026: 8 processos deixaram o PC travado)."""
+    p = pathlib.Path(caminho)
+
+    def ler():
+        try:
+            v = int(p.read_text(encoding="ascii").strip())
+        except (OSError, ValueError):
+            return teto
+        return max(1, min(v, teto))
+    return ler
+
+
+def _em_ordem(pool, funcao, itens, limite, visto=None):
+    """O mesmo que pool.map (resultados na ordem dos itens), com no máximo limite() tarefas no ar.
+    Processo sem tarefa fica dormindo, então o limite é quantos núcleos a separação ocupa. `visto`
+    (lista) recebe cada valor de limite() usado, para a saída dizer se rodou aliviada."""
+    from concurrent.futures import FIRST_COMPLETED, wait
+    res, no_ar, prox = [None] * len(itens), {}, 0
+    while prox < len(itens) or no_ar:
+        teto = max(1, int(limite()))
+        if visto is not None:
+            visto.append(teto)
+        while prox < len(itens) and len(no_ar) < teto:
+            no_ar[pool.submit(funcao, itens[prox])] = prox
+            prox += 1
+        # o prazo só serve para reler o limite quando ele SOBE no meio de tarefas longas
+        prontos, _ = wait(no_ar, timeout=2.0, return_when=FIRST_COMPLETED)
+        for f in prontos:
+            res[no_ar.pop(f)] = f.result()
+    return res
+
+
+def preparar(caminho, processos, limite=None):
     """A parte cara, uma vez só: segmentação e vetores de voz, repartidos entre `processos`.
+    `limite` (função sem argumentos, ver limite_do_arquivo) diz a cada tarefa quantos deles podem
+    trabalhar; sem ela, todos. O resultado não depende disso: só o tempo.
     Devolve None quando o áudio não serve para este caminho (formato diferente, ou curto demais:
     até uma janela a biblioteca tem um caso especial) e quem chama usa a biblioteca."""
     from concurrent.futures import ProcessPoolExecutor
@@ -325,19 +363,24 @@ def preparar(caminho, processos):
     tempos, t0 = {}, time.time()
     lotes = [inis[i:i + LOTE_JANELAS] for i in range(0, len(inis), LOTE_JANELAS)]
     processos = max(1, min(int(processos), len(lotes), 60))
+    visto = []
+
+    def cabe():
+        return processos if limite is None else max(1, min(int(limite()), processos))
     with ProcessPoolExecutor(processos, initializer=_abre, initargs=(str(caminho),)) as pool:
-        rot = [r.astype(np.int32) for bloco in pool.map(_segmenta, lotes) for r in bloco]
+        rot = [r.astype(np.int32) for bloco in _em_ordem(pool, _segmenta, lotes, cabe, visto) for r in bloco]
         tempos["segmentacao"] = round(time.time() - t0, 1)
         t0 = time.time()
         pq = falantes_por_quadro(rot, meta)
         pares, trechos = trechos_por_falante(rot, meta)
         lv = [trechos[i:i + LOTE_VETORES] for i in range(0, len(trechos), LOTE_VETORES)]
-        vets = [v for bloco in pool.map(_vetoriza, lv) for v in bloco]
+        vets = [v for bloco in _em_ordem(pool, _vetoriza, lv, cabe, visto) for v in bloco]
         tempos["vetores"] = round(time.time() - t0, 1)
     bons = [i for i, v in enumerate(vets) if v is not None]
     return {"n": n, "meta": meta, "rot": rot, "pq": pq, "pares": [pares[i] for i in bons],
             "M": np.stack([vets[i] for i in bons]) if bons else np.zeros((0, 1), dtype=np.float32),
-            "tempos": tempos, "janelas": len(inis), "processos": processos}
+            "tempos": tempos, "janelas": len(inis), "processos": processos,
+            "processos_minimo": min(visto) if visto else processos}
 
 
 def turnos(prep, num_clusters=-1, threshold=0.5, min_on=0.3, min_off=0.5):
