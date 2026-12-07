@@ -51,6 +51,9 @@ PADROES = {
     "microfone": None,
     # ata estruturada pelo Claude
     "estruturar": True,
+    # reunião longa é estruturada em blocos de 40 min; os blocos vão ao Claude ao mesmo tempo
+    # (07/12/2026). 1 = um depois do outro, como antes.
+    "estruturar_em_paralelo": 3,
     "claude_cli": None,           # None = procura o claude.exe da extensão do VS Code
     "claude_modelo": None,        # None = o padrão da conta
     "claude_timeout_s": 1200,

@@ -67,8 +67,8 @@ em [docs/USO.md](docs/USO.md).
 ## Testes
 
 ```
-python -m pytest tests -q                  # 261 testes (8 lentos)
-python -m pytest tests -q -m "not lento"   # 253 em ~25 s; pula os que usam Whisper, Chrome, dispositivo real ou os modelos de voz
+python -m pytest tests -q                  # 264 testes (8 lentos)
+python -m pytest tests -q -m "not lento"   # 256 em ~25 s; pula os que usam Whisper, Chrome, dispositivo real ou os modelos de voz
 cd worker && npm test                      # 10 testes do Worker (Miniflare)
 ```
 

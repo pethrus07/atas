@@ -93,6 +93,73 @@ def test_juntar_blocos_sem_repetir_item():
     assert j["falantes"][0]["nome"] == "Valter", "o nome achado num bloco ganha do vazio"
 
 
+# 07/12/2026: os blocos vão ao Claude ao mesmo tempo (os dois de uma reunião de 68 min levavam
+# 1 min 44 s + 1 min 40 s em fila); o resultado tem de ser o mesmo da fila, na ordem dos blocos.
+def _tres_blocos(monkeypatch, espera=0.25):
+    import threading
+    import time
+    estado = {"agora": 0, "pico": 0, "trava": threading.Lock()}
+
+    def claude(texto_prompt, transcricao, cfg, log=print, esquema=None):
+        if "temas_escopo" in (esquema or {}).get("properties", {}):          # a consolidação, no fim
+            return {"contexto": "c", "resumo": "r", "temas": [], "por_tema": [], "temas_escopo": []}, {
+                "segundos": 0.1, "custo_usd": 0.5}
+        k = int(texto_prompt.split("este é o trecho ")[1].split(" ")[0])
+        with estado["trava"]:
+            estado["agora"] += 1
+            estado["pico"] = max(estado["pico"], estado["agora"])
+        time.sleep(espera * (4 - k))                    # o bloco 1 é o que mais demora: chega por último
+        with estado["trava"]:
+            estado["agora"] -= 1
+        vazio = {c: [] for c, _ in ata.LISTAS} | {"falantes": [], "contexto": "", "resumo": f"bloco {k}",
+                                                   "temas": [], "por_tema": []}
+        vazio["decisoes"] = [{"decisao": f"Decisão do bloco {k}", "quem": "Pedro", "contexto": None,
+                              "revisar_em": None, "revisar_em_dito": None, "t": f"{(k - 1) * 40 + 1}:00",
+                              "citacao": f"fala {(k - 1) * 2400 + 60}"}]
+        return vazio, {"segundos": espera * (4 - k), "custo_usd": 1.0}
+    monkeypatch.setattr(estruturar, "chamar_claude", claude)
+    segs = [{"speaker": "Você", "start": float(t), "end": t + 5.0, "text": f"fala {t}"}
+            for t in range(0, 6000, 60)]                     # 100 min = 3 blocos
+    return estado, segs
+
+
+def test_blocos_vao_ao_claude_juntos_e_voltam_na_ordem(raiz, monkeypatch):
+    import time
+    estado, segs = _tres_blocos(monkeypatch)
+    logs = []
+    t0 = time.time()
+    bruto, meta = estruturar._estruturar_em_blocos(_sessao(raiz), segs, {"meu_nome": "Pedro"}, "Pedro", logs.append)
+    levou = time.time() - t0
+    assert estado["pico"] == 3, "os três blocos rodaram ao mesmo tempo"
+    assert [d["decisao"] for d in bruto["decisoes"]] == ["Decisão do bloco 1", "Decisão do bloco 2", "Decisão do bloco 3"]
+    assert levou < 1.3, f"em fila seriam 1,5 s (0,75 + 0,5 + 0,25); levou {levou:.2f}"
+    assert meta["blocos"] == 3 and meta["custo_usd"] == 3.5, "o custo continua sendo a soma de todas as chamadas"
+    assert meta["segundos"] < 1.3, "segundos é tempo de relógio, não a soma das chamadas"
+    assert any("ao mesmo tempo" in linha for linha in logs)
+
+
+def test_estruturar_em_paralelo_1_volta_a_fila_com_o_mesmo_resultado(raiz, monkeypatch):
+    estado, segs = _tres_blocos(monkeypatch, espera=0.02)
+    junto, _ = estruturar._estruturar_em_blocos(_sessao(raiz), segs, {"meu_nome": "Pedro"}, "Pedro", _silencio)
+    fila, _ = estruturar._estruturar_em_blocos(_sessao(raiz), segs,
+                                               {"meu_nome": "Pedro", "estruturar_em_paralelo": 1}, "Pedro", _silencio)
+    assert estado["pico"] == 3 and junto == fila
+
+
+def test_bloco_que_falha_derruba_a_estruturacao_como_antes(raiz, monkeypatch):
+    import pytest
+    _estado, segs = _tres_blocos(monkeypatch, espera=0.02)
+    de_verdade = estruturar.chamar_claude
+
+    def claude(texto_prompt, *a, **k):
+        if "este é o trecho 2 de 3" in texto_prompt:
+            raise RuntimeError("claude não devolveu a ata: limite")
+        return de_verdade(texto_prompt, *a, **k)
+    monkeypatch.setattr(estruturar, "chamar_claude", claude)
+    with pytest.raises(RuntimeError, match="limite"):
+        estruturar._estruturar_em_blocos(_sessao(raiz), segs, {"meu_nome": "Pedro"}, "Pedro", _silencio)
+
+
 # ── avaliação interna ────────────────────────────────────────────────────────
 def test_avaliacao_so_em_reuniao_de_cliente_ou_parresia_longa(raiz):
     import avaliar

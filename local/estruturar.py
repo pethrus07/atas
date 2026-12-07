@@ -287,9 +287,26 @@ def estruturar(sessao, segs, cfg, log=print):
     return a, None
 
 
+def _blocos_em_paralelo(tarefas, cfg, log=print):
+    """Roda as chamadas ao Claude dos blocos ao mesmo tempo e devolve [(bruto, meta)] na ordem dos
+    blocos (07/12/2026). Um bloco não depende do outro: só a consolidação, depois, precisa de todos.
+    Em sequência, a reunião de 68 min de 07/12 levou 1 min 44 s + 1 min 40 s nos dois blocos; juntos,
+    o tempo é o do bloco mais demorado. `estruturar_em_paralelo` = quantos ao mesmo tempo (1 = um
+    depois do outro, como antes). Se um bloco falha, a estruturação falha, como antes."""
+    n = max(1, min(len(tarefas), int(cfg.get("estruturar_em_paralelo") or 3)))
+    if n == 1:
+        return [t() for t in tarefas]
+    from concurrent.futures import ThreadPoolExecutor
+    log(f"  Os {len(tarefas)} blocos foram ao Claude ao mesmo tempo ({n} por vez)…")
+    with ThreadPoolExecutor(n, thread_name_prefix="bloco") as pool:
+        futuros = [pool.submit(t) for t in tarefas]
+        return [f.result() for f in futuros]
+
+
 def _estruturar_em_blocos(sessao, segs, cfg, meu, log=print):
-    """Reunião longa: um claude -p por bloco + uma passada que consolida a prosa."""
-    partes, custo, seg = [], 0.0, 0.0
+    """Reunião longa: um claude -p por bloco (juntos, ver _blocos_em_paralelo) + uma passada que
+    consolida a prosa. `segundos` na meta é o tempo de relógio, não a soma das chamadas."""
+    custo, t_ini, tarefas = 0.0, time.time(), []
     bloco_s = int(cfg.get("estruturar_bloco_min", 40)) * 60
     bls = blocos(segs, bloco_s=bloco_s)
     for k, (ini, bseg) in enumerate(bls, 1):
@@ -303,10 +320,11 @@ def _estruturar_em_blocos(sessao, segs, cfg, meu, log=print):
             f"(de {_ata.fmt_t(ini)} a {_ata.fmt_t(fim)}, com um pouco de sobra antes e depois). "
             "Extraia os itens que aparecem NESTE trecho; resumo, contexto, temas e por_tema também "
             "só deste trecho.")
-        bruto, meta = chamar_claude(p, _ata.transcricao_texto(bseg), cfg, log, esquema=esquema(bool(mk)))
-        partes.append(bruto)
-        custo += meta.get("custo_usd") or 0
-        seg += meta.get("segundos") or 0
+        tarefas.append(lambda p=p, bseg=bseg, mk=mk: chamar_claude(
+            p, _ata.transcricao_texto(bseg), cfg, log, esquema=esquema(bool(mk))))
+    feitos = _blocos_em_paralelo(tarefas, cfg, log)
+    partes = [bruto for bruto, _ in feitos]
+    custo += sum(meta.get("custo_usd") or 0 for _, meta in feitos)
     junto = juntar(partes)
     log("  Consolidando o resumo dos blocos…")
     entrada = json.dumps([{k: p.get(k) for k in ("contexto", "resumo", "temas", "por_tema")} for p in partes]
@@ -324,10 +342,9 @@ def _estruturar_em_blocos(sessao, segs, cfg, meu, log=print):
           "temas de `por_tema` ele é (os trechos deram nomes diferentes ao mesmo assunto).")
     prosa, meta = chamar_claude(pc, entrada, cfg, log, esquema=ESQUEMA_PROSA)
     custo += meta.get("custo_usd") or 0
-    seg += meta.get("segundos") or 0
     junto.update({k: prosa.get(k) for k in ("contexto", "resumo", "temas", "por_tema")})
     alinhar_temas(junto, prosa.get("temas_escopo") or [])
-    meta.update({"segundos": round(seg, 1), "custo_usd": round(custo, 4), "blocos": len(bls)})
+    meta.update({"segundos": round(time.time() - t_ini, 1), "custo_usd": round(custo, 4), "blocos": len(bls)})
     return junto, meta
 
 
@@ -494,7 +511,7 @@ def estruturar_daily(sessao, segs, cfg, log=print):
     rod = _daily.rodada(segs, equipe, meu)
     dur_min = max((s["end"] for s in segs), default=0) / 60
     if dur_min > float(cfg.get("daily_blocos_acima_min", 100)):
-        partes, custo, seg = [], 0.0, 0.0
+        custo, t_ini, tarefas = 0.0, time.time(), []
         bloco_s = int(cfg.get("estruturar_bloco_min", 40)) * 60
         bls = blocos(segs, bloco_s=bloco_s)
         fim_total = max(s["end"] for s in segs)
@@ -507,10 +524,11 @@ def estruturar_daily(sessao, segs, cfg, log=print):
             pr = prompt_daily(sessao, meu, equipe, frentes, men_b, rot_b, mk) + (
                 f"\n\nATENÇÃO: este é o trecho {k} de {len(bls)} da daily (de {_ata.fmt_t(ini)} a "
                 f"{_ata.fmt_t(fim)}, com um pouco de sobra). Extraia só o que aparece NESTE trecho.")
-            bruto, meta = chamar_claude(pr, _ata.transcricao_texto(bseg), cfg, log, esquema=esquema_daily(bool(mk)))
-            partes.append(bruto)
-            custo += meta.get("custo_usd") or 0
-            seg += meta.get("segundos") or 0
+            tarefas.append(lambda pr=pr, bseg=bseg, mk=mk: chamar_claude(
+                pr, _ata.transcricao_texto(bseg), cfg, log, esquema=esquema_daily(bool(mk))))
+        feitos = _blocos_em_paralelo(tarefas, cfg, log)
+        partes = [b for b, _ in feitos]
+        custo += sum(m.get("custo_usd") or 0 for _, m in feitos)
         bruto = juntar_daily(partes)
         entrada = json.dumps([{k: p.get(k) for k in ("contexto", "resumo")} for p in partes], ensure_ascii=False)
         prosa, meta = chamar_claude(
@@ -519,7 +537,7 @@ def estruturar_daily(sessao, segs, cfg, log=print):
             "como dd/mm) da daily inteira. Nada que não esteja nos resumos. Português do Brasil.",
             entrada, cfg, log, esquema=ESQUEMA_PROSA_DAILY)
         bruto.update({k: prosa.get(k) for k in ("contexto", "resumo")})
-        meta.update({"segundos": round(seg + (meta.get("segundos") or 0), 1),
+        meta.update({"segundos": round(time.time() - t_ini, 1),
                      "custo_usd": round(custo + (meta.get("custo_usd") or 0), 4), "blocos": len(bls)})
     else:
         mk = _marcas.identificadas(sessao.m.get("marcas") or [])

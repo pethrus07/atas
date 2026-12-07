@@ -191,11 +191,12 @@ def test_blocos_levam_as_marcas_do_bloco_certo(raiz, monkeypatch):
     a, motivo = estruturar.estruturar(s, _segs_longos(), {"meu_nome": "Pedro"}, log=lambda *x: None)
     assert motivo is None
     assert len(chamadas) == 4                                    # 3 blocos + a consolidação
-    p1, p2, p3 = [c[0] for c in chamadas[:3]]
+    # os blocos vão ao Claude ao mesmo tempo (07/12/2026): a ordem de chegada não é a dos blocos
+    p1, p2, p3 = [next(c[0] for c in chamadas if f"este é o trecho {k} de 3" in c[0]) for k in (1, 2, 3)]
     assert "M1 em [05:00]" in p1 and "M2 em" not in p1 and "M3 em" not in p1
     assert "M2 em [50:00]" in p2 and "M1 em" not in p2 and "M3 em" not in p2
     assert "M3 em [1:38:20]" in p3 and "M2 em" not in p3
-    assert all("momentos" in c[2]["required"] for c in chamadas[:3])
+    assert sum("momentos" in c[2]["required"] for c in chamadas) == 3
     m1, m2, m3 = a["momentos"]
     assert m2["verificado"] is True and m2["o_que"].startswith("Mensalidade") and m2["itens"] == ["V1"]
     assert m1["tipo"] == "nada" and m3["tipo"] == "nada"

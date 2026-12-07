@@ -331,6 +331,23 @@ existia na daily, e a conta era metade da duração, já velha). Pedido: escolhe
   e saía cortado; encurtado. E o teste do intervencionista escrevia no `atas.log` de verdade a cada
   rodada da suíte (as linhas `alinhamento-valter` do log são de teste, não de reunião); corrigido.
 
+### Os blocos da ata vão ao Claude ao mesmo tempo (07/12, noite) · ✅ medido com o Claude de verdade
+Com a separação resolvida, a parte do Claude virou a maior fatia: na reunião de 68 min, 3 min 50 s de
+estruturação e 2 min de avaliação interna, em 13 min 55 s. Reunião acima de 60 min é estruturada em
+blocos de 40 min, e um bloco não depende do outro (só a consolidação, no fim, precisa de todos), mas
+iam em fila. Agora vão juntos (`estruturar_em_paralelo`, padrão 3; `1` volta à fila). Vale para a ata
+normal e para a daily em blocos.
+
+**Medido** numa cópia da reunião de 68 min (2 blocos + consolidação, Claude de verdade, a reunião
+real não foi tocada): **133,5 s contra 230,1 s** em fila. Ata equivalente: 12 decisões, 22
+encaminhamentos, 9 perguntas, 17 riscos e 0 itens sem origem, contra 12, 20, 8, 17 e 0 (a diferença é
+a variação normal entre duas rodadas do modelo). Custo igual (US$ 1,02 contra 0,98): são as mesmas
+chamadas. Com 3 blocos (reunião de 80 a 120 min) o ganho é maior. `segundos` na ata passou a ser
+tempo de relógio, não a soma das chamadas. Testes em `tests/test_v21.py`.
+
+Não feito: rodar a avaliação interna junto com a compactação do áudio (1 min 19 s nessa reunião).
+As duas etapas gravam no `sessao.json`, e duas threads gravando nele é risco que o ganho não paga.
+
 ### O que foi testado e descartado
 - **Aproximar a segunda passada** (fundir os grupos mais parecidos, âncoras nos grupos relevantes, um
   vetor por turno). Na reunião de 62 min concordavam com o método atual em 81%, 57% e 46% do tempo de

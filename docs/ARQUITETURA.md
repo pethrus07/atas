@@ -97,7 +97,7 @@ atas/
 │   ├── wrangler.toml          conta FIXADA, D1, cron, ambiente homolog
 │   ├── package.json + test/   só para os testes (Miniflare); o deploy não tem build
 ├── claude/skills/ata/         a skill /ata (junction em ~/.claude/skills/ata)
-├── tests/                     pytest: 261 testes (8 lentos: fumaça, gravação, celular e atalho reais, e os 2 da separação com os modelos de verdade; -m lento)
+├── tests/                     pytest: 264 testes (8 lentos: fumaça, gravação, celular e atalho reais, e os 2 da separação com os modelos de verdade; -m lento)
 ├── atas-salvas/               FORA DO GIT — uma pasta por reunião (§8)
 ├── fala-analise/              FORA DO GIT — histórico e painel do Raio-X
 └── docs/                      este arquivo + BRIEFING-V2.md
@@ -357,6 +357,7 @@ obrigatória para gravar.**
 | `diar_em_paralelo` | `true` | a separação começa junto com a transcrição |
 | `microfone` | — | trecho do nome do microfone preferido |
 | `estruturar` | `true` | chamar o Claude no fim |
+| `estruturar_em_paralelo` | `3` | reunião longa: quantos blocos de 40 min vão ao Claude ao mesmo tempo (`1` = em fila) |
 | `claude_cli`, `claude_modelo`, `claude_timeout_s` | achado sozinho · padrão da conta · 1200 | §7 |
 | `audio_reter_dias` | `30` | retenção do áudio local |
 | `publicacao_reter_dias` | `90` | expiração da página do cliente |

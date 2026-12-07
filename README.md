@@ -67,8 +67,8 @@ practice mode) is in Portuguese at [docs/USO.md](docs/USO.md).
 ## Tests
 
 ```
-python -m pytest tests -q                  # 261 tests (8 slow)
-python -m pytest tests -q -m "not lento"   # 253 in ~25 s; skips the ones that use Whisper, Chrome, a real device or the voice models
+python -m pytest tests -q                  # 264 tests (8 slow)
+python -m pytest tests -q -m "not lento"   # 256 in ~25 s; skips the ones that use Whisper, Chrome, a real device or the voice models
 cd worker && npm test                      # 10 Worker tests (Miniflare)
 ```
 
