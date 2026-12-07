@@ -514,7 +514,9 @@ def transcrever_sessao(sessao, cfg, log=print):
     n = len(remotos) if len(remotos) >= 2 else -1
     if cfg.get("diar_nucleos"):
         os.environ["ATAS_DIAR_NUCLEOS"] = str(int(cfg["diar_nucleos"]))
-    rotulo = "  Separando participantes" + (f" ({n} informados)" if n > 0 else "")
+    if cfg.get("diar_motor"):
+        os.environ["ATAS_DIAR_MOTOR"] = str(cfg["diar_motor"])
+    rotulo ="  Separando participantes" + (f" ({n} informados)" if n > 0 else "")
     fila, tarefa = None, None
     if vai_separar and cfg.get("diar_em_paralelo", True):
         from concurrent.futures import ThreadPoolExecutor
@@ -553,8 +555,17 @@ def transcrever_sessao(sessao, cfg, log=print):
                 if daily:
                     diar["parametros"] = {"threshold": thr, "max_falantes": mx, "min_fatia": fmin,
                                           "min_segundos": smin, "calibrado": False}
+                # qual caminho rodou: 'nucleo' (uma passada, em processos) ou 'biblioteca' (a reserva,
+                # uma passada inteira por corte). Os turnos são os mesmos; o tempo, não.
+                if res.get("motor"):
+                    diar["motor"] = res["motor"]
+                if res.get("motor_erro"):
+                    diar["motor_erro"] = res["motor_erro"]
+                    log(f"    ⚠ separação rápida indisponível, usei o caminho antigo, mais lento "
+                        f"(o resultado é o mesmo): {res['motor_erro']}")
                 log(f"    {rot} participante(s) remoto(s) ({res.get('modo')}; "
-                    f"agrupamento bruto: {res.get('brutos')}; separação em {seg_diar:.0f}s)")
+                    f"agrupamento bruto: {res.get('brutos')}; separação em {seg_diar:.0f}s"
+                    + (f", motor {res['motor']}" if res.get("motor") else "") + ")")
             except Exception as e:
                 diar = {"status": "falhou", "detalhe": f"{type(e).__name__}: {e}"[:500]}
                 log(f"    ⚠ diarização falhou — todos do outro lado ficam 'Participante': {e}")

@@ -8,9 +8,15 @@ subprocess. Aqui só entram numpy e sherpa_onnx.
 
 Uso (CLI): python diarize.py <audio.pcm|audio.wav> [threshold] [num_speakers] [max_falantes] [referencia.wav]
                              [fatia_min] [min_segundos]      ← o teto da daily (19/10/2026); "" = sem referência
+            python diarize.py conferir <audio> [threshold]    ← os dois motores dão os mesmos turnos?
 Saída (stdout, última linha): JSON
     {"turnos": [{start, end, speaker}], "falantes": N, "modo": "...", "brutos": M,
+     "motor": "nucleo" | "biblioteca", "motor_segundos": {...}, "motor_erro": "..." (se caiu na reserva),
      "similaridade": {speaker: cosseno com a voz de referência}}   ← só com referência
+
+Dois motores, mesmos turnos (07/12/2026): 'nucleo' (padrão, diar_nucleo.py) faz a parte cara uma vez,
+repartida entre processos, e corta o agrupamento quantas vezes precisar; 'biblioteca' é o caminho
+antigo, uma passada inteira da sherpa-onnx por corte, e fica de reserva automática.
 
 Modelos (offline, baixados uma vez) em models/diar/:
   - sherpa-onnx-pyannote-segmentation-3-0/model.onnx  (detecta fala/troca de voz)
@@ -21,8 +27,9 @@ Como o número de falantes é decidido (v2, 30/09/2026):
      cravado. É a alavanca mais forte: com um inteiro >= 1 o threshold nem é consultado.
   2. **Número desconhecido** → agrupa pelo threshold e aplica o TETO: só conta como
      pessoa o grupo que ocupa >= FATIA_MIN do tempo de fala; se sobrar menos grupos
-     relevantes do que o agrupamento abriu, roda de novo cravando esse número
-     (limitado a max_falantes). É o conserto do "1 pessoa = 78 Participantes" de
+     relevantes do que o agrupamento abriu, corta de novo cravando esse número
+     (limitado a max_falantes; no motor 'nucleo' esse segundo corte reaproveita os vetores de
+     voz, na biblioteca é outra passada inteira). É o conserto do "1 pessoa = 78 Participantes" de
      08/09/2026: a cauda de clusters minúsculos era a mesma voz variando pelo codec.
      O teto é parametrizável (fatia_min, min_segundos) só para a daily da Parresia (19/10/2026):
      com 8 pessoas em 1 h, quem fala 1 min tem ~1,7% da fala e seria apagado pelos 5%/20 s da
@@ -44,11 +51,13 @@ SR = 16000
 
 
 def nucleos():
-    """Quantos núcleos do processador os modelos usam. O padrão da biblioteca é 1 (medido em 07/12/2026:
-    a separação de uma reunião de 62 min ocupava 1 núcleo de 16 por 20 min). Com 8, o mesmo trecho de
-    10 min caiu de 118 s para 82 s com resultado IDÊNTICO, turno por turno; acima de 8 piora (12 foi
-    mais lento que 8). Vem de ATAS_DIAR_NUCLEOS (config `diar_nucleos`), senão metade dos núcleos
-    lógicos, no máximo 8."""
+    """Quantos núcleos do processador a separação usa: no motor 'nucleo' são PROCESSOS de 1 núcleo
+    cada; na biblioteca, as threads dos modelos. O padrão da biblioteca é 1 (medido em 07/12/2026:
+    a separação de uma reunião de 62 min ocupava 1 núcleo de 16 por 20 min); com 8 threads o mesmo
+    trecho de 10 min só caiu de 118 s para 82 s. Em processos rende mais (10 min: 79 s com 1, 30 s com
+    4, 24 s com 8, 22 s com 16), mas satura perto de 3,5x: com todos os núcleos ocupados o notebook
+    baixa a velocidade de cada um. Vem de ATAS_DIAR_NUCLEOS (config `diar_nucleos`), senão metade dos
+    núcleos lógicos, no máximo 8."""
     try:
         n = int(os.environ.get("ATAS_DIAR_NUCLEOS") or 0)
     except ValueError:
@@ -141,6 +150,43 @@ def similaridades(audio, turnos, referencia, max_s=30.0, min_s=2.0):
     return out
 
 
+def motor_pedido():
+    """'nucleo' (padrão: diar_nucleo.py, uma passada repartida entre processos) ou 'biblioteca' (o
+    caminho antigo, uma passada inteira da sherpa-onnx por corte). Vem de ATAS_DIAR_MOTOR (config
+    `diar_motor`). Os dois dão os mesmos turnos; só o tempo muda."""
+    m = (os.environ.get("ATAS_DIAR_MOTOR") or "nucleo").strip().lower()
+    return m if m in ("nucleo", "biblioteca") else "nucleo"
+
+
+class Separador:
+    """Entrega os turnos de um corte do agrupamento (−1 = pelo limiar; n = cravando n grupos).
+
+    Com o motor 'nucleo' a parte cara (segmentação e vetores de voz) é feita UMA vez no começo e cada
+    corte custa décimos de segundo: é o que dispensa a segunda passada do modo teto. Se o miolo não
+    puder rodar (falta o onnxruntime, áudio curto ou em outro formato, qualquer erro), cai para a
+    biblioteca, que refaz tudo a cada corte, e o motivo vai na saída (`motor_erro`)."""
+
+    def __init__(self, caminho, audio, threshold):
+        self.audio, self.threshold = audio, threshold
+        self.prep, self.motor, self.erro, self.tempos = None, "biblioteca", None, None
+        if motor_pedido() != "nucleo":
+            return
+        try:
+            import diar_nucleo
+            self.prep = diar_nucleo.preparar(caminho, nucleos())
+            if self.prep is not None:
+                self.motor, self.tempos, self._nucleo = "nucleo", self.prep["tempos"], diar_nucleo
+            else:
+                self.erro = "áudio curto ou fora de PCM mono de 16 bits a 16 kHz"
+        except Exception as e:                        # o miolo é só velocidade: nunca derruba a separação
+            self.prep, self.erro = None, f"{type(e).__name__}: {e}"[:300]
+
+    def cortar(self, num_clusters):
+        if self.prep is not None:
+            return self._nucleo.turnos(self.prep, int(num_clusters), self.threshold)
+        return _rodar(self.audio, self.threshold, int(num_clusters))
+
+
 def diarizar(caminho, threshold=0.5, num_speakers=-1, max_falantes=6, referencia=None,
              fatia_min=FATIA_MIN, min_seg=MIN_SEG_S):
     audio, sr = _ler(caminho)
@@ -148,21 +194,27 @@ def diarizar(caminho, threshold=0.5, num_speakers=-1, max_falantes=6, referencia
         raise RuntimeError(f"áudio a {sr}Hz, esperado {SR}Hz")
     if audio.size == 0:
         return {"turnos": [], "falantes": 0, "modo": "vazio", "brutos": 0}
+    sep = Separador(caminho, audio, threshold)
     if int(num_speakers) >= 1:
-        turnos = _rodar(audio, threshold, int(num_speakers))
+        turnos = sep.cortar(int(num_speakers))
         res = {"turnos": turnos, "falantes": len({t["speaker"] for t in turnos}),
                "modo": "informado", "brutos": int(num_speakers)}
     else:
-        turnos = _rodar(audio, threshold, -1)
+        turnos = sep.cortar(-1)
         brutos = len({t["speaker"] for t in turnos})
         n = max(1, min(int(max_falantes), relevantes(turnos, fatia_min, min_seg)))
         if n < brutos:
-            turnos = _rodar(audio, threshold, n)
+            turnos = sep.cortar(n)
             modo = "teto"
         else:
             modo = "limiar"
         res = {"turnos": turnos, "falantes": len({t["speaker"] for t in turnos}),
                "modo": modo, "brutos": brutos}
+    res["motor"] = sep.motor
+    if sep.tempos:
+        res["motor_segundos"] = sep.tempos
+    if sep.erro and motor_pedido() == "nucleo":
+        res["motor_erro"] = sep.erro
     if referencia:
         try:
             res["similaridade"] = similaridades(audio, res["turnos"], referencia)
@@ -171,7 +223,37 @@ def diarizar(caminho, threshold=0.5, num_speakers=-1, max_falantes=6, referencia
     return res
 
 
+def conferir(caminho, threshold=0.7, cravar=(2, 4)):
+    """Roda os DOIS motores no mesmo áudio e diz se os turnos saem iguais, um a um, no corte pelo
+    limiar e cravando cada n de `cravar`. É a prova a refazer quando o sherpa-onnx for atualizado:
+    o miolo copia as contas da versão 1.13.4.   Uso: python diarize.py conferir <audio> [limiar]"""
+    import time
+    import diar_nucleo
+    audio, sr = _ler(caminho)
+    if sr != SR:
+        raise RuntimeError(f"áudio a {sr}Hz, esperado {SR}Hz")
+    t0 = time.time()
+    prep = diar_nucleo.preparar(caminho, nucleos())
+    if prep is None:
+        return {"identico": None, "motivo": "áudio curto ou fora de PCM mono de 16 bits a 16 kHz"}
+    t1 = time.time()
+    cortes, s_bib = [], 0.0
+    for k in (-1,) + tuple(int(x) for x in cravar):
+        meu = diar_nucleo.turnos(prep, k, threshold)
+        tb = time.time()
+        dela = _rodar(audio, threshold, k)
+        s_bib += time.time() - tb
+        cortes.append({"corte": "limiar" if k < 0 else f"n={k}", "turnos": len(meu), "turnos_biblioteca": len(dela),
+                       "identico": meu == dela})
+    return {"identico": all(c["identico"] for c in cortes), "cortes": cortes, "minutos": round(audio.size / SR / 60, 1),
+            "segundos_nucleo": round(t1 - t0, 1), "segundos_biblioteca_por_corte": round(s_bib / len(cortes), 1),
+            "processos": prep["processos"]}
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "conferir":
+        print(json.dumps(conferir(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 0.7), ensure_ascii=False))
+        sys.exit(0)
     arq = sys.argv[1]
     thr = float(sys.argv[2]) if len(sys.argv) > 2 else 0.5
     nsp = int(sys.argv[3]) if len(sys.argv) > 3 else -1

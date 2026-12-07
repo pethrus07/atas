@@ -32,11 +32,16 @@ PADROES = {
     "diar_threshold": 0.7,       # calibrado 30/09 (corpus sintético); recalibrar com áudio real: atas.py calibrar
     "diar_max_falantes": 6,
     "diar_python": None,
-    # Velocidade da separação de vozes (07/12/2026, medido em reunião real):
-    #   diar_nucleos     = núcleos do processador que ela usa (None = metade dos lógicos, no máximo 8;
-    #                      o padrão da biblioteca era 1). O resultado não muda, só o tempo.
+    # Velocidade da separação de vozes (07/12/2026, medido em reunião real). Nada aqui muda o
+    # resultado, só o tempo:
+    #   diar_motor       = "nucleo": a parte cara roda uma vez, repartida entre processos, e o segundo
+    #                      corte do modo teto sai de graça (62 min de reunião: 159 s contra 1.236 s, com
+    #                      os turnos idênticos). "biblioteca": o caminho antigo, que também é a reserva
+    #                      automática se o miolo não puder rodar.
+    #   diar_nucleos     = quantos núcleos ela usa (None = metade dos lógicos, no máximo 8).
     #   diar_em_paralelo = começa junto com a transcrição (ela usa o processador; o Whisper, a placa
     #                      de vídeo), em vez de esperar a transcrição acabar.
+    "diar_motor": "nucleo",
     "diar_nucleos": None,
     "diar_em_paralelo": True,
     "microfone": None,

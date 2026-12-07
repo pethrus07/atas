@@ -70,6 +70,7 @@ atas/
 │   ├── audio.py               PCM ↔ Opus, conferência, retenção
 │   ├── transcribe.py          Whisper (GPU→CPU), vocabulário, recorte por palavra, diarização
 │   ├── diarize.py             sherpa-onnx — roda no OUTRO venv, por subprocess
+│   ├── diar_nucleo.py         o miolo da separação: uma passada, em processos (§6, MELHORIAS 23)
 │   ├── estruturar.py          prompt + claude -p → ata candidata
 │   ├── ata.py                 schema atas/ata@1, auditoria "nada inventado", lacunas, log
 │   ├── render.py              .md, página interna, entregável RYZE (HTML/CSS)
@@ -164,12 +165,12 @@ essencial (transcrição, ata, página, PDF).
 |---|---|---|
 | Caminho | `C:\Users\olive\.venvs\faster-whisper` | `C:\Users\olive\.venvs\diar` |
 | Python | 3.14.6 | 3.12.13 |
-| Quem usa | tudo, menos `diarize.py` | só `diarize.py` |
-| Bibliotecas | `faster-whisper` 1.2.1 (ctranslate2 4.8.1), `soundcard` 0.4.6, `sounddevice` 0.5.6 (PortAudio), `numpy` 2.5.1, `av` 18, `pytest`, `pillow`, **`nvidia-cublas-cu12` 12.9 + `nvidia-cudnn-cu12` 9.27** | `sherpa-onnx` 1.13.4, `numpy` |
+| Quem usa | tudo, menos `diarize.py` | só `diarize.py` (e o `diar_nucleo.py` que ele chama) |
+| Bibliotecas | `faster-whisper` 1.2.1 (ctranslate2 4.8.1), `soundcard` 0.4.6, `sounddevice` 0.5.6 (PortAudio), `numpy` 2.5.1, `av` 18, `pytest`, `pillow`, **`nvidia-cublas-cu12` 12.9 + `nvidia-cudnn-cu12` 9.27** | `sherpa-onnx` 1.13.4, `numpy`, **`onnxruntime` 1.27.0** (a mesma versão que o sherpa-onnx embute; instalado com `uv pip install --python …\diar\Scripts\python.exe`, o venv não tem pip) |
 
 São dois porque o sherpa-onnx não tem roda para o 3.14. O contrato entre eles é minúsculo:
 um arquivo de áudio (`.pcm` ou `.wav`) de entrada, uma linha JSON no stdout
-(`{turnos, falantes, modo, brutos}`).
+(`{turnos, falantes, modo, brutos, motor}`).
 
 **GPU.** O ctranslate2 enxerga a RTX 3050 Ti, mas precisa das DLLs do cuBLAS 12 e do cuDNN 9.
 Elas vêm dos pacotes pip `nvidia-*` dentro do venv, e `transcribe._preparar_cuda()` põe as
@@ -218,13 +219,21 @@ re-transcrições limpas nem no canal do microfone de 05/10.
 `diarize.py` usa duas redes em `local/models/diar/`: segmentação (pyannote 3.0, ONNX) e
 embedding (CAM++). O agrupamento é o botão sensível.
 
+**Dois motores, mesmos turnos** (07/12/2026, MELHORIAS 23). O padrão é o `nucleo`
+(`diar_nucleo.py`): a segmentação e os vetores de voz rodam uma vez, repartidos entre processos de
+1 núcleo, e o agrupamento é cortado quantas vezes for preciso (o segundo corte do teto custa décimos
+de segundo). O `biblioteca` é o caminho antigo, uma passada inteira da sherpa-onnx por corte, e
+entra sozinho de reserva se o miolo não puder rodar (o log avisa e o motivo fica em
+`diarizacao.motor_erro`). O miolo copia as contas do C++ da versão 1.13.4, por isso os turnos saem
+idênticos; `python diarize.py conferir <audio>` (no venv `diar`) roda os dois e compara.
+
 **Como o número de falantes remotos é decidido:**
 
 | Participantes informados na partida | O que acontece |
 |---|---|
 | 1 | não diariza: todo o loopback é aquela pessoa, **com nome confirmado** |
 | 2 ou mais | `num_clusters` = esse número (o limiar nem é consultado) |
-| nenhum | agrupa pelo limiar (`diar_threshold`, padrão **0,7**) e aplica o **teto**: só conta como pessoa o grupo com ≥ 5% da fala **e** ≥ 20 s; se sobrar menos grupos do que o agrupamento abriu, roda de novo cravando esse número (máximo `diar_max_falantes`, 6) |
+| nenhum | agrupa pelo limiar (`diar_threshold`, padrão **0,7**) e aplica o **teto**: só conta como pessoa o grupo com ≥ 5% da fala **e** ≥ 20 s; se sobrar menos grupos do que o agrupamento abriu, corta de novo cravando esse número (máximo `diar_max_falantes`, 6) |
 | **daily** (§21) | nunca o atalho de 1 remoto; 0 ou 1 informado = limiar + teto com `daily_diar` (≥ 1,5% e ≥ 15 s, até 12 vozes — **palpite**); 2 ou mais = cravado |
 
 **Por quê.** Nas 27 reuniões de jul–set/2026, **todas as 20 gravadas depois de ligar a
@@ -325,6 +334,9 @@ obrigatória para gravar.**
 | `diar_threshold` | `0.7` | §6 |
 | `diar_max_falantes` | `6` | teto |
 | `diar_python` | venv `diar` | interpretador da diarização |
+| `diar_motor` | `nucleo` | `nucleo` = uma passada, em processos; `biblioteca` = o caminho antigo (também a reserva automática). Mesmos turnos, §6 |
+| `diar_nucleos` | metade dos núcleos lógicos, até 8 | quantos processos a separação usa |
+| `diar_em_paralelo` | `true` | a separação começa junto com a transcrição |
 | `microfone` | — | trecho do nome do microfone preferido |
 | `estruturar` | `true` | chamar o Claude no fim |
 | `claude_cli`, `claude_modelo`, `claude_timeout_s` | achado sozinho · padrão da conta · 1200 | §7 |
@@ -502,6 +514,9 @@ filtro sem IA acha algo, chama o Claude sozinha e mostra a resposta num cartão.
 - **Sem User-Agent de navegador o Cloudflare barra o `urllib`** com 403 "error code: 1010"
   (Bot Fight Mode). `upload.py` manda UA de Chrome.
 - **O Edge headless não imprime se já estiver aberto.** Chrome primeiro, perfil descartável.
+- **Atualizar o sherpa-onnx exige conferir o miolo**: `diar_nucleo.py` copia as contas da 1.13.4 e
+  usa o `onnxruntime` na versão que ela embute. Depois de atualizar, `python diarize.py conferir
+  <audio>` no venv `diar`; se não der idêntico, `"diar_motor": "biblioteca"` até acertar.
 - **`diarize.py` não roda no venv principal** (`import sherpa_onnx` falha).
 - **O `soundcard` preenche silêncio do loopback com zeros** medindo o tempo; a linha do tempo
   só escorrega se o dispositivo cair — e aí `Canal._preencher_lacuna()` compensa.

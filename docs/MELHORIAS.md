@@ -212,7 +212,7 @@ Sinapse, repos, atas) com resposta de até 2 linhas e fonte, ou "não sei" (só 
   ~1h58. Decidir com o uso se sobe o teto, aperta o filtro ou reserva chamadas para pergunta.
 - Atraso medido de ~40–60 s da fala ao cartão (janela do ao vivo + 7–10 s do Claude).
 
-## 23. Velocidade do processamento depois da reunião (07/12/2026) · ✅ parcial · ⏳ o ganho grande ainda não
+## 23. Velocidade do processamento depois da reunião (07/12/2026) · ✅ · ⏳ falta medir de ponta a ponta numa reunião real
 Pedido do Pedro: "está funcionando plenamente, mas muito lento; estou tendo reuniões muito longas".
 **Medido antes de mexer** (reunião de 62 min, 07/12, 09:00): transcrição 3 min (12%), **separação de
 participantes 20 min 36 s (78%)**, ata com o Claude 2 min 35 s (10%). O Whisper não é o gargalo. Na
@@ -234,20 +234,76 @@ Feito (as duas mudanças que não alteram o resultado):
   transcrição (3 a 7 min). Testes em `tests/test_separacao_em_paralelo.py`; `false` volta à ordem antiga.
 - O log e o `transcricao.json` passam a guardar `segundos_transcricao` e `diarizacao.segundos`.
 
-Estimativa para 62 min: de ~26 min para ~21 min. **Não medido de ponta a ponta com o Whisper de
-verdade** (a placa de vídeo estava ocupada); a primeira reunião real mostra no log.
+Com essas duas, a estimativa para 62 min era de ~26 min para ~21 min: ganho modesto. O ganho grande veio
+à tarde, a seguir.
 
-**O ganho grande, que NÃO foi aplicado:**
-- **Uma passada só.** Testei três formas de dispensar a segunda passada na reunião de 62 min, contra o
-  método atual no mesmo áudio: fusão dos grupos mais parecidos (mesma pessoa em 81% do tempo de fala),
-  âncoras nos grupos relevantes (57%), um vetor por turno com o agrupador da biblioteca (46%). Nenhuma
-  reproduz o método atual, então nenhuma entrou. Ressalva: o método atual também não é gabarito (com o
-  áudio em Opus em vez do bruto ele abriu 33 grupos em vez de 38 e pôs 24 dos 44 min de fala num grupo
-  só). Para decidir é preciso uma reunião com quem-falou-quando conferido pelo Pedro.
-- **Separação na placa de vídeo.** Ambiente de teste pronto em `~/.venvs/diar-gpu` (sherpa-onnx
-  1.13.4+cuda12.cudnn9). O teste de 07/12 não vale: duas janelas do Ágora abertas ocupavam 3,8 dos
-  4 GB e o trecho de 10 min passou de 10 min. Refazer com a placa livre.
-- **Informar os participantes na partida** já dispensa a segunda passada (modo `informado`): corta a
-  separação pela metade, mas crava o número de vozes no que foi digitado.
-- Achado lateral: cada janela do Ágora mantém o modelo de transcrição na placa de vídeo depois de
-  terminar; duas abertas enchem os 4 GB.
+### Uma passada só, com os MESMOS turnos (07/12, tarde) · ✅
+Pergunta do Pedro: "por que não podemos dispensar a segunda passada?". Podemos, e sem aproximar nada.
+Lendo o código-fonte da biblioteca (sherpa-onnx 1.13.4, `offline-speaker-diarization-pyannote-impl.h`):
+as duas passadas do modo `teto` calculam exatamente os mesmos vetores de voz. Só o último passo muda
+(o agrupamento é cortado pelo limiar na primeira e em n grupos na segunda), e ele custa décimos de
+segundo. Como a biblioteca não devolve os vetores, o Ágora pagava a parte cara duas vezes.
+
+`local/diar_nucleo.py` refaz o miolo fora da biblioteca: a segmentação e os vetores de voz rodam UMA
+vez, repartidos entre processos de 1 núcleo cada (os modelos da biblioteca quase não ganham com
+threads: 8 davam 1,4x), e o agrupamento é cortado quantas vezes for preciso. Usa os mesmos modelos, o
+mesmo extrator de vetor de voz e o mesmo agrupador da biblioteca; as contas do meio copiam o C++ linha
+a linha, inclusive a aritmética em 32 bits e o desempate quando duas pessoas falam juntas (foi a única
+diferença no caminho: 1 a 8 turnos em 228, até copiar o desempate do `std::partial_sort`).
+
+**Medido** na daily de 62 min de 07/12 (09:00), parâmetros da daily:
+
+| | Tempo da separação | Turnos |
+|---|---|---|
+| Produção até 07/12 de manhã (1 núcleo, duas passadas) | 1.236 s (20 min 36 s) | (não guardados) |
+| Biblioteca com 8 núcleos, duas passadas | 1.088 s | 845 no limiar, 661 cravando 12 |
+| Miolo novo, 8 processos | **159 s** com a máquina fria; **249 s** depois de 1 h 30 de testes pesados seguidos | os mesmos 845 e 661, comparados um a um |
+
+Leitura: de 18 a 20 minutos para 2 min 40 s a 4 min, conforme o notebook estiver quente. Os turnos são
+idênticos, então a ata não muda. A separação deixou de ser o gargalo: fica do tamanho da transcrição
+(3 min), e as duas rodam juntas. **Não medido de ponta a ponta com o Whisper de verdade**; a primeira
+reunião real mostra no log (`separação em Ns, motor nucleo`).
+
+Outras conferências de igualdade, todas idênticas turno a turno: reunião pública de 14 min em 4 cortes
+(228, 166, 166 e 166 turnos); trecho real de 10 min em 3 cortes (172, 101, 106); trecho de 1 min; e o
+teste lento `tests/test_diar_nucleo.py`, que roda os dois motores de verdade nas vozes das fixtures.
+
+Quantos processos: trecho de 10 min com 1 processo 79 s, com 4, 30 s, com 8, 24 s, com 16, 22 s. Satura
+perto de 3,5x porque, com todos os núcleos ocupados, cada um fica mais lento (o tempo ocupado somado
+foi de 78 s com 1 processo para 186 s com 8): é limite de potência e temperatura do notebook, não do
+código. Padrão: 8. Os processos rodam com prioridade abaixo do normal para não travar a máquina
+(medido: não muda o tempo).
+
+O que isso exige e como desligar:
+- **Dependência nova no venv `diar`: `onnxruntime==1.27.0`**, a mesma versão que o sherpa-onnx 1.13.4
+  embute (`uv pip install --python C:\Users\olive\.venvs\diar\Scripts\python.exe "onnxruntime==1.27.0"`).
+  Serve para rodar o modelo de segmentação, a única peça que a biblioteca não expõe.
+- **Reserva automática**: se o miolo não puder rodar (dependência ausente, áudio de até 10 s ou fora de
+  PCM mono 16 kHz, qualquer erro), a separação cai sozinha no caminho antigo, avisa no log e grava o
+  motivo em `diarizacao.motor_erro`. `"diar_motor": "biblioteca"` no config força o caminho antigo.
+- **Ao atualizar o sherpa-onnx**, rodar `python diarize.py conferir <audio>` no venv `diar`: roda os
+  dois motores e diz se os turnos saem iguais. O miolo copia as contas da versão 1.13.4.
+
+### O que foi testado e descartado
+- **Aproximar a segunda passada** (fundir os grupos mais parecidos, âncoras nos grupos relevantes, um
+  vetor por turno). Na reunião de 62 min concordavam com o método atual em 81%, 57% e 46% do tempo de
+  fala. Contra gabarito de verdade (duas reuniões do corpus público AMI, quem-falou-quando anotado por
+  gente), tempo de fala no grupo errado, perfil da daily: reunião de 14 min, atual 43%, fusão 51%,
+  âncoras 64%, por turno 58%; reunião de 17 min, atual 56%, fusão 49%, âncoras 60%, por turno 51%.
+  Nenhuma ganha nas duas. Não entraram, e com a passada única exata ficaram sem motivo.
+- **Separação na placa de vídeo.** Com a placa livre (Ágora fechado), 1 min de áudio levou 72 s na
+  placa contra 8 s no processador, e deu grupos diferentes. Descartada; o venv de teste foi apagado.
+- **Informar os participantes na partida** segue valendo (modo `informado`), mas já não economiza
+  tempo: o segundo corte agora é de graça.
+
+### Achado de qualidade (não mexido; é outro assunto)
+Contra o gabarito do AMI a separação erra bastante mesmo com o número de pessoas informado: 41% e 51%
+do tempo de fala no grupo errado nas duas reuniões de 4 pessoas (uma voz dominante engole as outras).
+Ressalva: é inglês, com microfone de lapela, e não o áudio de chamada em português das reuniões do
+Pedro; não vale como nota do Ágora. Mas combina com o que se vê nas dailies (24 dos 44 min de fala num
+grupo só). O que mudou: o agrupamento agora custa décimos de segundo e existe um medidor com gabarito,
+então testar outro agrupador ou outro modelo de voz ficou barato. É o próximo passo de QUALIDADE, e
+precisa de uma reunião do Pedro com quem-falou-quando conferido por ele para valer.
+
+Achado lateral que continua: cada janela do Ágora mantém o modelo de transcrição na placa de vídeo
+depois de terminar; duas abertas enchem os 4 GB.

@@ -188,7 +188,7 @@ cd worker; npm test                                                          # 1
 - **Venv principal** `C:\Users\olive\.venvs\faster-whisper` (Python 3.14): `faster-whisper`,
   `soundcard`, `sounddevice`, `numpy`, `av`, `pytest`, `pillow` e, para a GPU, `nvidia-cublas-cu12` +
   `nvidia-cudnn-cu12==9.*` (o `transcribe.py` acha as DLLs sozinho).
-- **Venv da diarização** `C:\Users\olive\.venvs\diar` (Python 3.12): `sherpa-onnx`, `numpy`.
+- **Venv da diarização** `C:\Users\olive\.venvs\diar` (Python 3.12): `sherpa-onnx`, `numpy`, `onnxruntime` 1.27.0.
   Modelos ONNX (~35 MB) em `local/models/diar/` (fora do git).
 - **Claude Code** instalado (a extensão do VS Code basta: o `claude.exe` é achado sozinho).
 - `local/config.example.json` → `local/config.json`. Nenhuma chave é obrigatória para gravar.

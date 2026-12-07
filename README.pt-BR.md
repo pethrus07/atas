@@ -55,7 +55,7 @@ Só Windows, com GPU NVIDIA para a transcrição rápida (sem GPU funciona, mais
 
 1. Venv principal (Python 3.14): `faster-whisper soundcard sounddevice numpy av pytest pillow` e, para a GPU,
    `nvidia-cublas-cu12` e `nvidia-cudnn-cu12==9.*`.
-2. Venv da diarização (Python 3.12): `sherpa-onnx numpy`, com os modelos ONNX (~35 MB) em `local/models/diar/`.
+2. Venv da diarização (Python 3.12): `sherpa-onnx numpy onnxruntime==1.27.0`, com os modelos ONNX (~35 MB) em `local/models/diar/`.
 3. Claude Code instalado.
 4. Copie `local/config.example.json` para `local/config.json`. Nenhuma chave é obrigatória para gravar. Se quiser, copie `local/vocabulario.json` (um exemplo) para `local/vocabulario.local.json` e ponha os seus nomes e termos para o Whisper.
 5. Rode `python local/app.py` (janela) ou `python local/atas.py --help` (linha de comando).
