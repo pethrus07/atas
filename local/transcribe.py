@@ -286,6 +286,15 @@ def em_modo_leve(sessao):
     return sessao.caminho(CONTROLE_DIAR).exists()
 
 
+def _modelo_voz_no_ambiente(cfg):
+    """Leva `diar_modelo_voz` do config ao processo da separação (ATAS_DIAR_MODELO_VOZ). Config sem a
+    chave, ou com ela vazia, tira a variável: vale o modelo padrão do diar_nucleo."""
+    if cfg.get("diar_modelo_voz"):
+        os.environ["ATAS_DIAR_MODELO_VOZ"] = str(cfg["diar_modelo_voz"])
+    else:
+        os.environ.pop("ATAS_DIAR_MODELO_VOZ", None)
+
+
 def _diarizar(arquivo, threshold, num_speakers, max_falantes, diar_py=None, referencia=None,
               fatia_min=None, min_seg=None, controle=None):
     """Roda diarize.py no venv separado. Devolve o dict de saída, ou levanta com o motivo.
@@ -439,6 +448,7 @@ def transcrever_celular(sessao, cfg, log=print):
             log(f"    sem amostra da sua voz ({e}); vou tentar pelo tom")
     diar, sims, ordem = {"status": "pulada"}, {}, {}
     if segs and cfg.get("diarizar", True):
+        _modelo_voz_no_ambiente(cfg)
         log("  Separando as vozes" + (f" ({n} pessoas, contando você)…" if n > 0 else "…"))
         tmp = pathlib.Path(tempfile.mkdtemp()) / "celular.wav"
         try:
@@ -451,6 +461,8 @@ def transcrever_celular(sessao, cfg, log=print):
                     if int(k) in ordem}
             diar = {"status": "ok", "modo": res.get("modo"), "falantes": rot,
                     "grupos_brutos": res.get("brutos")}
+            if res.get("modelo_voz"):
+                diar["modelo_voz"] = res["modelo_voz"]
             if res.get("similaridade_erro"):
                 diar["referencia_erro"] = res["similaridade_erro"]
         except Exception as e:
@@ -540,6 +552,7 @@ def transcrever_sessao(sessao, cfg, log=print):
         os.environ["ATAS_DIAR_NUCLEOS"] = str(int(cfg["diar_nucleos"]))
     if cfg.get("diar_motor"):
         os.environ["ATAS_DIAR_MOTOR"] = str(cfg["diar_motor"])
+    _modelo_voz_no_ambiente(cfg)
     rotulo ="  Separando participantes" + (f" ({n} informados)" if n > 0 else "")
     fila, tarefa = None, None
     if vai_separar and cfg.get("diar_em_paralelo", True):
@@ -583,6 +596,8 @@ def transcrever_sessao(sessao, cfg, log=print):
                 # uma passada inteira por corte). Os turnos são os mesmos; o tempo, não.
                 if res.get("motor"):
                     diar["motor"] = res["motor"]
+                if res.get("modelo_voz"):
+                    diar["modelo_voz"] = res["modelo_voz"]
                 # modo leve: a separação rodou com menos processos do que podia, pelo menos num trecho
                 pr = res.get("motor_processos") or {}
                 if pr:

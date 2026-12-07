@@ -33,8 +33,29 @@ import numpy as np
 
 BASE = pathlib.Path(__file__).parent
 SEG = BASE / "models" / "diar" / "sherpa-onnx-pyannote-segmentation-3-0" / "model.onnx"
-EMB = BASE / "models" / "diar" / "embedding.onnx"
+# O modelo de vetor de voz (quem é quem). Desde 07/12/2026 o padrão é o TitaNet-small (NeMo): medido
+# contra gabarito e no áudio real, o CAM++ que veio em julho (embedding.onnx) confundia as pessoas em
+# 26 a 35% das comparações de trechos limpos, e a separação punha 48% da fala no grupo errado; com o
+# TitaNet, 8%, no mesmo tempo de processamento (MELHORIAS 24). O antigo fica de reserva.
+EMB = BASE / "models" / "diar" / "nemo_en_titanet_small.onnx"
+EMB_ANTIGO = BASE / "models" / "diar" / "embedding.onnx"
 F = np.float32
+
+
+def modelo_voz():
+    """O arquivo do modelo de vetor de voz em uso. ATAS_DIAR_MODELO_VOZ (config `diar_modelo_voz`)
+    escolhe outro: nome de arquivo em models/diar/ ou caminho inteiro (`embedding.onnx` volta ao
+    antigo). Sem a variável, ou se o arquivo pedido não existir, vale o padrão (EMB); e se nem ele
+    estiver na máquina, o antigo. A saída do diarize.py diz qual rodou (`modelo_voz`)."""
+    v = (os.environ.get("ATAS_DIAR_MODELO_VOZ") or "").strip()
+    if v:
+        p = pathlib.Path(v)
+        p = p if p.is_absolute() else BASE / "models" / "diar" / v
+        if p.exists():
+            return p
+    return EMB if EMB.exists() else EMB_ANTIGO
+
+
 LOTE_JANELAS = 8        # janelas por tarefa da segmentação
 LOTE_VETORES = 6        # vetores de voz por tarefa
 
@@ -237,7 +258,7 @@ class Vetorizador:
     def __init__(self, threads=1):
         import sherpa_onnx
         self.ext = sherpa_onnx.SpeakerEmbeddingExtractor(
-            sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB), num_threads=threads))
+            sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(modelo_voz()), num_threads=threads))
 
     def vetor(self, audio, lista, sr=16000):
         """audio: float32; lista: [(início, fim)] em amostras de `audio`. None se não der vetor."""

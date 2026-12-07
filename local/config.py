@@ -44,6 +44,10 @@ PADROES = {
     #   diar_nucleos_leve = quantos núcleos ela usa no MODO LEVE, que o Pedro liga na tela "Gerando a
     #                      ata" quando vai usar o PC (com 8 a máquina ficou travada por 5 min). Troca na
     #                      hora, no meio da separação; a ata demora mais e sai igual.
+    #   diar_modelo_voz  = o modelo de vetor de voz, arquivo em local/models/diar/. ESTE muda o resultado:
+    #                      é ele que decide quem é quem. None = o padrão (TitaNet-small desde
+    #                      07/12/2026); "embedding.onnx" volta ao CAM++ antigo.
+    "diar_modelo_voz": None,
     "diar_motor": "nucleo",
     "diar_nucleos": None,
     "diar_nucleos_leve": 3,

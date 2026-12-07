@@ -260,6 +260,72 @@ def test_config_leva_o_motor_ao_processo_da_separacao(raiz, monkeypatch):
     assert any("caminho antigo" in linha for linha in logs) and any("motor biblioteca" in linha for linha in logs)
 
 
+# ── o modelo de vetor de voz é escolhível (07/12/2026, MELHORIAS 24) ──────────
+def test_modelo_de_voz_padrao_pedido_e_reserva(monkeypatch, tmp_path):
+    pasta = tmp_path / "models" / "diar"
+    pasta.mkdir(parents=True)
+    novo, antigo, outro = pasta / "nemo_en_titanet_small.onnx", pasta / "embedding.onnx", tmp_path / "outro.onnx"
+    monkeypatch.setattr(dn, "BASE", tmp_path)
+    monkeypatch.setattr(dn, "EMB", novo)
+    monkeypatch.setattr(dn, "EMB_ANTIGO", antigo)
+    monkeypatch.delenv("ATAS_DIAR_MODELO_VOZ", raising=False)
+    assert dn.modelo_voz() == antigo, "sem o modelo novo na máquina, a separação segue com o antigo em vez de quebrar"
+    novo.write_bytes(b"x")
+    assert dn.modelo_voz() == novo, "o padrão"
+    antigo.write_bytes(b"x")
+    monkeypatch.setenv("ATAS_DIAR_MODELO_VOZ", "embedding.onnx")           # nome de arquivo = dentro de models/diar
+    assert dn.modelo_voz() == antigo, "uma linha no config volta ao antigo"
+    outro.write_bytes(b"x")
+    monkeypatch.setenv("ATAS_DIAR_MODELO_VOZ", str(outro))                 # caminho inteiro
+    assert dn.modelo_voz() == outro
+    monkeypatch.setenv("ATAS_DIAR_MODELO_VOZ", "nao-existe.onnx")
+    assert dn.modelo_voz() == novo, "pedido que não existe não derruba a separação: vale o padrão"
+
+
+def test_o_padrao_e_o_titanet_e_o_antigo_e_a_reserva():
+    assert dn.EMB.name == "nemo_en_titanet_small.onnx" and dn.EMB_ANTIGO.name == "embedding.onnx"
+
+
+def test_a_saida_da_separacao_diz_qual_modelo_de_voz_rodou(diarize, monkeypatch, tmp_path):
+    mod, _chamadas, pcm = diarize
+    modelo = tmp_path / "voz-de-teste.onnx"
+    modelo.write_bytes(b"x")
+    monkeypatch.setenv("ATAS_DIAR_MODELO_VOZ", str(modelo))
+    assert mod.diarizar(pcm, 0.7)["modelo_voz"] == "voz-de-teste.onnx"
+
+
+def test_config_leva_o_modelo_de_voz_ao_processo_e_a_ata_guarda_qual_foi(raiz, monkeypatch):
+    import os
+    import audio as _audio
+    import transcribe
+    from sessao import Sessao
+    monkeypatch.setenv("ATAS_DIAR_MODELO_VOZ", "sobra-de-outra-rodada.onnx")
+    monkeypatch.setattr(transcribe, "carregar_modelo", lambda *a, **k: (None, {"modelo": "falso", "dispositivo": "cpu"}))
+    monkeypatch.setattr(_audio, "ler_audio", lambda p: np.zeros(16000, dtype="float32"))
+    monkeypatch.setattr(transcribe, "_passada", lambda m, a, falante, *x, **k: [
+        {"speaker": falante, "start": 1.0, "end": 3.0, "text": "oi gente bom dia"}])
+    visto = []
+
+    def diar(*a, **k):
+        visto.append(os.environ.get("ATAS_DIAR_MODELO_VOZ"))
+        return {"turnos": [{"start": 0, "end": 4, "speaker": 0}], "falantes": 1, "modo": "teto", "brutos": 9,
+                "motor": "nucleo", "modelo_voz": "nemo_en_titanet_small.onnx"}
+    monkeypatch.setattr(transcribe, "_diarizar", diar)
+
+    def sessao():
+        s = Sessao.criar("Daily", "parresia", "", ["Mauro"], raiz=raiz, formato="daily")
+        s.mic_pcm.write_bytes(b"\x00\x00" * 16000)
+        s.loop_pcm.write_bytes(b"\x00\x00" * 16000)
+        return s
+    _segs, info = transcribe.transcrever_sessao(sessao(), {"diar_threshold": 0.7, "diar_em_paralelo": False},
+                                                log=lambda *a: None)
+    assert visto == [None], "config sem a chave limpa a variável: vale o padrão do miolo, não a sobra"
+    assert info["diarizacao"]["modelo_voz"] == "nemo_en_titanet_small.onnx"
+    transcribe.transcrever_sessao(sessao(), {"diar_threshold": 0.7, "diar_em_paralelo": False,
+                                             "diar_modelo_voz": "embedding.onnx"}, log=lambda *a: None)
+    assert visto[-1] == "embedding.onnx"
+
+
 # ── a prova: os dois motores de verdade, mesmos turnos ────────────────────────
 @pytest.mark.lento
 def test_os_dois_motores_dao_os_mesmos_turnos_com_as_pecas_de_verdade(tmp_path):

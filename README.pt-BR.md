@@ -56,7 +56,7 @@ Só Windows, com GPU NVIDIA para a transcrição rápida (sem GPU funciona, mais
 
 1. Venv principal (Python 3.14): `faster-whisper soundcard sounddevice numpy av pytest pillow` e, para a GPU,
    `nvidia-cublas-cu12` e `nvidia-cudnn-cu12==9.*`.
-2. Venv da diarização (Python 3.12): `sherpa-onnx numpy onnxruntime==1.27.0`, com os modelos ONNX (~35 MB) em `local/models/diar/`.
+2. Venv da diarização (Python 3.12): `sherpa-onnx numpy onnxruntime==1.27.0`, com os modelos ONNX em `local/models/diar/` (segmentação pyannote 3.0 e o vetor de voz TitaNet-small, ~46 MB; ver `docs/USO.md`).
 3. Claude Code instalado.
 4. Copie `local/config.example.json` para `local/config.json`. Nenhuma chave é obrigatória para gravar. Se quiser, copie `local/vocabulario.json` (um exemplo) para `local/vocabulario.local.json` e ponha os seus nomes e termos para o Whisper.
 5. Rode `python local/app.py` (janela) ou `python local/atas.py --help` (linha de comando).
@@ -67,8 +67,8 @@ em [docs/USO.md](docs/USO.md).
 ## Testes
 
 ```
-python -m pytest tests -q                  # 264 testes (8 lentos)
-python -m pytest tests -q -m "not lento"   # 256 em ~25 s; pula os que usam Whisper, Chrome, dispositivo real ou os modelos de voz
+python -m pytest tests -q                  # 268 testes (8 lentos)
+python -m pytest tests -q -m "not lento"   # 260 em ~30 s; pula os que usam Whisper, Chrome, dispositivo real ou os modelos de voz
 cd worker && npm test                      # 10 testes do Worker (Miniflare)
 ```
 

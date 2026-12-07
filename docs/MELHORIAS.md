@@ -360,7 +360,7 @@ As duas etapas gravam no `sessao.json`, e duas threads gravando nele é risco qu
 - **Informar os participantes na partida** segue valendo (modo `informado`), mas já não economiza
   tempo: o segundo corte agora é de graça.
 
-### Achado de qualidade (não mexido; é outro assunto)
+### Achado de qualidade (resolvido em parte no mesmo dia: ver §24)
 Contra o gabarito do AMI a separação erra bastante mesmo com o número de pessoas informado: 41% e 51%
 do tempo de fala no grupo errado nas duas reuniões de 4 pessoas (uma voz dominante engole as outras).
 Ressalva: é inglês, com microfone de lapela, e não o áudio de chamada em português das reuniões do
@@ -371,3 +371,86 @@ precisa de uma reunião do Pedro com quem-falou-quando conferido por ele para va
 
 Achado lateral que continua: cada janela do Ágora mantém o modelo de transcrição na placa de vídeo
 depois de terminar; duas abertas enchem os 4 GB.
+
+## 24. Quem falou o quê: o modelo de voz era o problema (07/12/2026, noite) · ✅ medido · ⏳ falta o Pedro conferir de ouvido
+Depois da velocidade (§23), o maior defeito do Ágora: a separação punha quase toda a fala num
+participante só. Suspeita inicial, o agrupamento. Estava errada, e a ordem das medições mostra por quê.
+
+**1. O teto.** Três reuniões do corpus público AMI (4 pessoas cada, 14, 17 e 25 min, quem-falou-quando
+anotado por gente). Se cada trecho fosse para a pessoa certa, o erro seria de **2,7%** do tempo de
+fala; o Ágora dava **48%**. A segmentação (onde há fala, onde troca a voz) é boa.
+
+**2. Trocar o agrupamento não resolve.** Com os mesmos vetores de voz: ligação média, Ward, centroide,
+k-médias, espectral, refino, centralizar, reduzir dimensões, agrupar só trechos longos. Tudo entre
+30% e 60%.
+
+**3. O vetor de voz é que estava ruim.** Em trechos limpos de 3 a 6 s de uma pessoa só, a pergunta
+"estes dois trechos são da mesma pessoa?":
+
+| Modelo de voz | Erro no AMI (inglês) | Erro "é o Pedro?" (reuniões reais, português) |
+|---|---|---|
+| `embedding.onnx` (CAM++ da 3D-Speaker, em uso desde julho) | 26 a 30% | 35,2% |
+| WeSpeaker ResNet34-LM | 0,1 a 3,2% | 2,7% |
+| NeMo TitaNet-small | 0,6 a 4,3% | 1,1% |
+| WeSpeaker CAM++ LM | 0,2 a 4,7% | 2,9% |
+| 3D-Speaker ERes2NetV2 | 0,4 a 4,0% | 0,3% |
+
+O teste em português usa 468 trechos das 6 reuniões mais recentes com áudio guardado: os do canal do microfone são sempre o
+Pedro, os da chamada nunca são. Não é gabarito da chamada (microfone e chamada soam diferente, o que
+ajuda), mas é português, é o áudio real, e a ordem dos modelos é a mesma do inglês.
+
+**4. Só trocando o modelo, com o agrupamento de sempre**, erro da separação inteira no AMI:
+
+| Modelo de voz | Nº de pessoas informado | Modo teto (não informado) | Custo dos vetores |
+|---|---|---|---|
+| `embedding.onnx` (antes) | 48,0% | 46,9 a 49,2% | 1x |
+| **TitaNet-small (padrão agora)** | **8,0%** | 7,9 a 8,3% | 1,3 a 1,5x no AMI; igual nas reuniões reais |
+| WeSpeaker ResNet34-LM | 6,4% | 6,4 a 6,5% | 2 a 3x |
+| WeSpeaker CAM++ LM | 10,5% | 7,5 a 12,7% | 1 a 1,8x |
+| ERes2NetV2 | 16,3% | 8,5 a 16,8% | 9 a 10x |
+
+**5. Nas reuniões reais de 07/12** (sem gabarito; separação de produção, modo teto):
+
+| | Modelo antigo | TitaNet-small | ResNet34-LM |
+|---|---|---|---|
+| Daily de 62 min, minutos por grupo | **25,0** · 6,0 · 4,1 · 1,9 · 1,5 · 1,5 · 1,3 · 1,1 · 1,1 … | 10,9 · 7,8 · 7,0 · 5,3 · 4,9 · 4,8 · 2,5 · 1,3 … | 10,9 · 7,7 · 6,9 · 5,8 · 4,1 · 3,2 · 3,0 · 2,7 … |
+| Reunião de 68 min, minutos por grupo | **30,4** · 7,4 · 1,4 · 0,9 · 0,4 | 23,6 · 16,3 · 0,4 · 0,1 · 0,1 | 27,2 · 8,1 · 4,2 · 0,9 |
+| Tempo da separação (68 min) | 127 s | 125 s | (vetores: 233 s contra 118 s) |
+
+Na daily, dois modelos de famílias diferentes acham oito vozes com tempos quase iguais e concordam em
+79% do tempo de fala; o antigo concorda com eles em 42 a 46%. Na reunião de 68 min concordam entre si
+em 77% e divergem em como repartir as vozes menores. Mudar o limiar de 0,6 para 0,8 não muda o
+resultado do TitaNet (100% e 99,7% de concordância consigo mesmo).
+
+**Decisão:** o padrão passa a ser o **TitaNet-small** (`local/models/diar/nemo_en_titanet_small.onnx`,
+40 MB). Mesmo tempo de processamento do antigo, erro seis vezes menor no gabarito, o melhor dos modelos
+rápidos no teste em português. O ResNet34-LM é um pouco melhor no gabarito (6,4% contra 8,0%), mas os
+vetores custam de 2 a 3 vezes mais, o que devolveria uns 2 a 3 minutos à separação de uma reunião de 1 hora.
+
+Como ficou no código:
+- `diar_nucleo.modelo_voz()` decide o arquivo: `diar_modelo_voz` no config (ou `ATAS_DIAR_MODELO_VOZ`)
+  → o padrão → o antigo, se o novo não estiver na máquina. `"diar_modelo_voz": "embedding.onnx"` volta
+  ao antigo. Vale para os dois motores e para a comparação com a voz de referência do áudio de celular.
+- A saída do `diarize.py` e o `transcricao.json` (`diarizacao.modelo_voz`) dizem qual modelo rodou.
+- Os dois motores continuam idênticos com o modelo novo (`conferir` no trecho real de 10 min: 109, 89 e
+  92 turnos iguais nos três cortes).
+- Baixar: `https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx`
+  (o nome da pasta tem esse erro de grafia mesmo). Origem: NVIDIA NeMo, `titanet_small`.
+
+O que NÃO está provado, com todas as letras:
+- **Não há gabarito de chamada em português.** A evidência é: gabarito em inglês, teste "é o Pedro?" em
+  português, e a concordância entre modelos independentes nas reuniões reais. Falta o Pedro ouvir.
+  Conferência de 10 segundos: na daily de 07/12 às 09:00 falaram umas oito pessoas ou uma falou mais
+  da metade do tempo? Na reunião das 16:30, houve duas vozes principais do outro lado?
+- **As atas antigas não mudam.** Continuam com a separação do modelo antigo. Refazer exige
+  `processar --forcar transcricao` (só nas que ainda têm áudio, 30 dias) e muda a ata.
+- **Os limiares do áudio de celular** (`SIM_MIN` 0,45 e margem 0,10 em `celular.py`) foram escolhidos
+  com o modelo antigo. No modelo novo o Pedro contra o Pedro dá 0,65 em média e o Pedro contra outra
+  pessoa 0,22 (trechos curtos), então os limiares seguem coerentes, mas não foram recalibrados.
+- **Grupos-fantasma.** O corte final do modo teto ainda deixa grupos de segundos (0,1 a 0,4 min) que
+  viram "Participante 4", "Participante 5". Com vetores bons, o caminho é mandar o resto ao grupo
+  relevante mais parecido em vez de cortar em n; fica para quando houver gabarito do Pedro.
+
+Lição: a suspeita era o agrupamento ("é o botão sensível", dizia a arquitetura), e o trabalho teria
+ido em trocar agrupador. O que achou a causa foi medir o teto primeiro (2,7%: a segmentação presta) e
+depois medir a peça seguinte sozinha, em trechos limpos (28% de erro: o vetor não presta).

@@ -21,7 +21,8 @@ antigo, uma passada inteira da sherpa-onnx por corte, e fica de reserva automát
 
 Modelos (offline, baixados uma vez) em models/diar/:
   - sherpa-onnx-pyannote-segmentation-3-0/model.onnx  (detecta fala/troca de voz)
-  - embedding.onnx  (CAM++ — vetor de voz p/ agrupar quem é quem)
+  - nemo_en_titanet_small.onnx  (TitaNet-small — vetor de voz p/ agrupar quem é quem; padrão desde
+    07/12/2026. embedding.onnx, o CAM++ de julho, fica de reserva; `diar_modelo_voz` escolhe)
 
 Como o número de falantes é decidido (v2, 30/09/2026):
   1. **Número conhecido** (o Pedro informou os participantes na partida) → é
@@ -47,7 +48,6 @@ import sherpa_onnx
 
 BASE = pathlib.Path(__file__).parent
 SEG = BASE / "models" / "diar" / "sherpa-onnx-pyannote-segmentation-3-0" / "model.onnx"
-EMB = BASE / "models" / "diar" / "embedding.onnx"
 SR = 16000
 
 
@@ -66,6 +66,13 @@ def nucleos():
     return n if n >= 1 else max(1, min(8, (os.cpu_count() or 2) // 2))
 FATIA_MIN = 0.05     # grupo com menos de 5% da fala não é contado como pessoa
 MIN_SEG_S = 20.0     # ...nem grupo com menos de 20 s de fala no total
+
+
+def modelo_voz():
+    """O modelo de vetor de voz em uso (o mesmo nos dois motores e na comparação com a voz de
+    referência): ver diar_nucleo.modelo_voz."""
+    import diar_nucleo
+    return diar_nucleo.modelo_voz()
 
 
 def _ler(caminho):
@@ -88,7 +95,7 @@ def _rodar(audio, threshold, num_clusters):
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(SEG)),
             num_threads=nucleos(),
         ),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB), num_threads=nucleos()),
+        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(modelo_voz()), num_threads=nucleos()),
         # threshold = distância máxima para dois trechos serem a MESMA pessoa:
         # quanto menor, mais locutores. Voz de loopback varia muito pelo codec.
         clustering=sherpa_onnx.FastClusteringConfig(
@@ -131,7 +138,7 @@ def similaridades(audio, turnos, referencia, max_s=30.0, min_s=2.0):
     tem ele). Cada grupo entra com os turnos mais longos até `max_s`; grupo com menos de `min_s`
     de fala fica de fora (vetor de voz de 1 s não diz nada)."""
     ext = sherpa_onnx.SpeakerEmbeddingExtractor(
-        sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB), num_threads=nucleos()))
+        sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(modelo_voz()), num_threads=nucleos()))
     ref, sr = _ler(referencia)
     if sr != SR or ref.size < SR * min_s:
         raise RuntimeError("amostra de referência ausente, curta ou fora de 16 kHz")
@@ -223,6 +230,7 @@ def diarizar(caminho, threshold=0.5, num_speakers=-1, max_falantes=6, referencia
         res = {"turnos": turnos, "falantes": len({t["speaker"] for t in turnos}),
                "modo": modo, "brutos": brutos}
     res["motor"] = sep.motor
+    res["modelo_voz"] = modelo_voz().name
     if sep.tempos:
         res["motor_segundos"] = sep.tempos
     if sep.processos:

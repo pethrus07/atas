@@ -193,7 +193,10 @@ cd worker; npm test                                                          # 1
   `soundcard`, `sounddevice`, `numpy`, `av`, `pytest`, `pillow` e, para a GPU, `nvidia-cublas-cu12` +
   `nvidia-cudnn-cu12==9.*` (o `transcribe.py` acha as DLLs sozinho).
 - **Venv da diarização** `C:\Users\olive\.venvs\diar` (Python 3.12): `sherpa-onnx`, `numpy`, `onnxruntime` 1.27.0.
-  Modelos ONNX (~35 MB) em `local/models/diar/` (fora do git).
+  Modelos ONNX em `local/models/diar/` (fora do git): a segmentação (pasta
+  `sherpa-onnx-pyannote-segmentation-3-0`) e o vetor de voz `nemo_en_titanet_small.onnx` (40 MB,
+  <https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx>).
+  Sem ele, a separação usa o `embedding.onnx` antigo, que erra muito mais.
 - **Claude Code** instalado (a extensão do VS Code basta: o `claude.exe` é achado sozinho).
 - `local/config.example.json` → `local/config.json`. Nenhuma chave é obrigatória para gravar.
 - Worker: [ARQUITETURA.md §11](ARQUITETURA.md#11--receitas) (D1, migrações, secret, homologação).

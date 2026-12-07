@@ -60,6 +60,10 @@ não no principal (§5 e §14).
   (`docs/ARQUITETURA.md` §6, `docs/MELHORIAS.md` §23). Mudança em `local/` só vale depois de fechar
   e abrir a janela do Ágora. **Nunca tocar numa ata em andamento** nem disputar processador com ela:
   antes de medir qualquer coisa, olhar o fim de `local/atas.log` e o `estado` da última sessão.
+- **Modelo de voz da separação = TitaNet-small desde 07/12/2026** (`local/models/diar/`, fora do git).
+  O antigo (`embedding.onnx`) punha 48% da fala no grupo errado contra gabarito; o novo, 8%, no mesmo
+  tempo. Não há gabarito de chamada em português: a conferência de ouvido do Pedro está pendente
+  (`docs/MELHORIAS.md` §24). As atas anteriores a essa data têm a separação antiga.
 - Login padrão do wrangler desta máquina = conta pessoal (`docs/ARQUITETURA.md` §14); o
   `wrangler.toml` tem `account_id` fixo, então deploy com o login errado falha. Antes de afirmar algo
   sobre o que está no ar, conferir com `npx wrangler deployments list` e `GET /api/atas`.

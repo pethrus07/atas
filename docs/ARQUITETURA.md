@@ -97,7 +97,7 @@ atas/
 │   ├── wrangler.toml          conta FIXADA, D1, cron, ambiente homolog
 │   ├── package.json + test/   só para os testes (Miniflare); o deploy não tem build
 ├── claude/skills/ata/         a skill /ata (junction em ~/.claude/skills/ata)
-├── tests/                     pytest: 264 testes (8 lentos: fumaça, gravação, celular e atalho reais, e os 2 da separação com os modelos de verdade; -m lento)
+├── tests/                     pytest: 268 testes (8 lentos: fumaça, gravação, celular e atalho reais, e os 2 da separação com os modelos de verdade; -m lento)
 ├── atas-salvas/               FORA DO GIT — uma pasta por reunião (§8)
 ├── fala-analise/              FORA DO GIT — histórico e painel do Raio-X
 └── docs/                      este arquivo + BRIEFING-V2.md
@@ -220,7 +220,11 @@ re-transcrições limpas nem no canal do microfone de 05/10.
 ## 6 · Falantes: diarização e nomes
 
 `diarize.py` usa duas redes em `local/models/diar/`: segmentação (pyannote 3.0, ONNX) e
-embedding (CAM++). O agrupamento é o botão sensível.
+vetor de voz. **O vetor de voz é a peça que decide quanto a separação acerta** (medido em 07/12/2026,
+MELHORIAS 24): com a mesma segmentação e o mesmo agrupamento, trocar só esse modelo levou o erro contra
+gabarito de 48% para 8% do tempo de fala. O padrão é o **TitaNet-small** (NeMo,
+`nemo_en_titanet_small.onnx`); o `embedding.onnx` (CAM++ da 3D-Speaker, em uso de julho a 07/12/2026)
+fica de reserva, e `diar_modelo_voz` no config escolhe. A saída diz qual rodou (`modelo_voz`).
 
 **Dois motores, mesmos turnos** (07/12/2026, MELHORIAS 23). O padrão é o `nucleo`
 (`diar_nucleo.py`): a segmentação e os vetores de voz rodam uma vez, repartidos entre processos de
@@ -351,6 +355,7 @@ obrigatória para gravar.**
 | `diar_threshold` | `0.7` | §6 |
 | `diar_max_falantes` | `6` | teto |
 | `diar_python` | venv `diar` | interpretador da diarização |
+| `diar_modelo_voz` | TitaNet-small | arquivo do modelo de vetor de voz em `local/models/diar/`; **muda o resultado** (§6). `embedding.onnx` volta ao antigo |
 | `diar_motor` | `nucleo` | `nucleo` = uma passada, em processos; `biblioteca` = o caminho antigo (também a reserva automática). Mesmos turnos, §6 |
 | `diar_nucleos` | metade dos núcleos lógicos, até 8 | quantos processos a separação usa |
 | `diar_nucleos_leve` | `3` | quantos ela usa no modo leve, ligado na tela "Gerando a ata" (§6) |
@@ -533,6 +538,10 @@ filtro sem IA acha algo, chama o Claude sozinha e mostra a resposta num cartão.
 - **Sem User-Agent de navegador o Cloudflare barra o `urllib`** com 403 "error code: 1010"
   (Bot Fight Mode). `upload.py` manda UA de Chrome.
 - **O Edge headless não imprime se já estiver aberto.** Chrome primeiro, perfil descartável.
+- **Trocar o modelo de voz muda quem é quem em toda ata nova.** Antes de trocar, medir como em
+  MELHORIAS 24 (trechos limpos de uma pessoa só, depois a separação inteira contra gabarito) e rodar
+  `python diarize.py conferir <audio>`. Os limiares do áudio de celular (`SIM_MIN`, `MARGEM_MIN` em
+  `celular.py`) dependem da escala do modelo.
 - **Atualizar o sherpa-onnx exige conferir o miolo**: `diar_nucleo.py` copia as contas da 1.13.4 e
   usa o `onnxruntime` na versão que ela embute. Depois de atualizar, `python diarize.py conferir
   <audio>` no venv `diar`; se não der idêntico, `"diar_motor": "biblioteca"` até acertar.
@@ -725,7 +734,7 @@ arquivo (m4a · mp3 · wav · ogg · opus · aac · amr · 3gp)
 1. **Amostra de referência** `local/models/voz-referencia.wav` (fora do git): ~60 s das falas
    "Você" do **canal do microfone** de uma reunião do Atas — o único áudio que só tem ele. Feita
    sozinha na primeira importação (a reunião mais recente com microfone) ou com
-   `atas.py voz-referencia [<id>]`. O `diarize.py` compara o vetor de voz CAM++ (o mesmo da
+   `atas.py voz-referencia [<id>]`. O `diarize.py` compara o vetor de voz (o mesmo modelo da
    diarização) de cada grupo com o da amostra. Vale se o mais parecido tiver cosseno ≥ **0,45**
    e ganhar do segundo por ≥ **0,10**.
 2. **Tom da voz**, se a amostra não decidir: mediana do tom do Pedro no histórico do Raio-X
