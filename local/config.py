@@ -32,6 +32,13 @@ PADROES = {
     "diar_threshold": 0.7,       # calibrado 30/09 (corpus sintético); recalibrar com áudio real: atas.py calibrar
     "diar_max_falantes": 6,
     "diar_python": None,
+    # Velocidade da separação de vozes (07/12/2026, medido em reunião real):
+    #   diar_nucleos     = núcleos do processador que ela usa (None = metade dos lógicos, no máximo 8;
+    #                      o padrão da biblioteca era 1). O resultado não muda, só o tempo.
+    #   diar_em_paralelo = começa junto com a transcrição (ela usa o processador; o Whisper, a placa
+    #                      de vídeo), em vez de esperar a transcrição acabar.
+    "diar_nucleos": None,
+    "diar_em_paralelo": True,
     "microfone": None,
     # ata estruturada pelo Claude
     "estruturar": True,

@@ -211,3 +211,43 @@ Sinapse, repos, atas) com resposta de até 2 linhas e fonte, ou "não sei" (só 
 - **Teto**: no ao vivo de 19/10 (4h47 com o cliente) o filtro acharia 127 gatilhos e o teto de 20 acabaria em
   ~1h58. Decidir com o uso se sobe o teto, aperta o filtro ou reserva chamadas para pergunta.
 - Atraso medido de ~40–60 s da fala ao cartão (janela do ao vivo + 7–10 s do Claude).
+
+## 23. Velocidade do processamento depois da reunião (07/12/2026) · ✅ parcial · ⏳ o ganho grande ainda não
+Pedido do Pedro: "está funcionando plenamente, mas muito lento; estou tendo reuniões muito longas".
+**Medido antes de mexer** (reunião de 62 min, 07/12, 09:00): transcrição 3 min (12%), **separação de
+participantes 20 min 36 s (78%)**, ata com o Claude 2 min 35 s (10%). O Whisper não é o gargalo. Na
+de 98 min do mesmo dia a transcrição levou 7 min 27 s. Nas 13 reuniões desde 26/11, todas em modo `teto`.
+
+Três causas na separação, todas medidas:
+1. **1 núcleo de 16** (padrão da biblioteca; medido com a etapa rodando).
+2. **Roda duas vezes inteira** no modo `teto` (número de participantes não informado): agrupa, conta os
+   grupos relevantes e refaz tudo cravando esse número.
+3. **Esperava a transcrição acabar**, embora uma use o processador e a outra a placa de vídeo.
+
+Feito (as duas mudanças que não alteram o resultado):
+- `diar_nucleos` (padrão: metade dos núcleos lógicos, no máximo 8). Trecho real de 10 min: 118 s com 1
+  núcleo, 105 com 4, 85 com 6, 82 com 8; com 12 foi mais lento que com 8. **Resultado idêntico**, turno
+  por turno, em todas. Na reunião inteira de 62 min, duas passadas: **1.088 s** (antes, em produção,
+  1.236 s com uma gravação rodando junto). O ganho real é modesto: os modelos são chamados trecho a
+  trecho e paralelizam mal.
+- `diar_em_paralelo` (padrão ligado): a separação começa junto com o Whisper. Tira do total o tempo da
+  transcrição (3 a 7 min). Testes em `tests/test_separacao_em_paralelo.py`; `false` volta à ordem antiga.
+- O log e o `transcricao.json` passam a guardar `segundos_transcricao` e `diarizacao.segundos`.
+
+Estimativa para 62 min: de ~26 min para ~21 min. **Não medido de ponta a ponta com o Whisper de
+verdade** (a placa de vídeo estava ocupada); a primeira reunião real mostra no log.
+
+**O ganho grande, que NÃO foi aplicado:**
+- **Uma passada só.** Testei três formas de dispensar a segunda passada na reunião de 62 min, contra o
+  método atual no mesmo áudio: fusão dos grupos mais parecidos (mesma pessoa em 81% do tempo de fala),
+  âncoras nos grupos relevantes (57%), um vetor por turno com o agrupador da biblioteca (46%). Nenhuma
+  reproduz o método atual, então nenhuma entrou. Ressalva: o método atual também não é gabarito (com o
+  áudio em Opus em vez do bruto ele abriu 33 grupos em vez de 38 e pôs 24 dos 44 min de fala num grupo
+  só). Para decidir é preciso uma reunião com quem-falou-quando conferido pelo Pedro.
+- **Separação na placa de vídeo.** Ambiente de teste pronto em `~/.venvs/diar-gpu` (sherpa-onnx
+  1.13.4+cuda12.cudnn9). O teste de 07/12 não vale: duas janelas do Ágora abertas ocupavam 3,8 dos
+  4 GB e o trecho de 10 min passou de 10 min. Refazer com a placa livre.
+- **Informar os participantes na partida** já dispensa a segunda passada (modo `informado`): corta a
+  separação pela metade, mas crava o número de vozes no que foi digitado.
+- Achado lateral: cada janela do Ágora mantém o modelo de transcrição na placa de vídeo depois de
+  terminar; duas abertas enchem os 4 GB.

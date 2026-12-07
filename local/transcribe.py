@@ -292,6 +292,30 @@ def _diarizar(arquivo, threshold, num_speakers, max_falantes, diar_py=None, refe
                        f"{(r.stderr or '').strip()[-400:]}")
 
 
+def _separar(fonte_loop, audio_loop, n, sessao, cfg):
+    """Separa as vozes do canal da chamada. Devolve (resultado, (thr, mx, fmin, smin), segundos).
+    Não depende da transcrição: pode rodar numa thread enquanto o Whisper usa a placa de vídeo.
+    Áudio que não é .pcm (reunião antiga, já em Opus) passa por um .wav temporário."""
+    import audio as _audio
+    t0 = time.time()
+    arq, tmp = fonte_loop, None
+    try:
+        if fonte_loop.suffix.lower() != ".pcm":
+            tmp = pathlib.Path(tempfile.mkdtemp()) / "loop.wav"
+            _audio.escrever_wav(tmp, audio_loop)
+            arq = tmp
+        thr, mx, fmin, smin = params_diar(sessao, cfg)
+        res = _diarizar(arq, thr, n, mx, cfg.get("diar_python"), **_teto(fmin, smin))
+        return res, (thr, mx, fmin, smin), round(time.time() - t0, 1)
+    finally:
+        if tmp and tmp.exists():
+            try:
+                tmp.unlink()
+                tmp.parent.rmdir()
+            except OSError:
+                pass
+
+
 def params_diar(sessao, cfg):
     """(threshold, max_falantes, fatia_min, min_seg) da diarização desta sessão. Na daily vêm de
     `daily_diar` (PALPITE até calibrar numa daily real); fora dela, fatia_min/min_seg = None (o teto
@@ -473,58 +497,69 @@ def transcrever_sessao(sessao, cfg, log=print):
     condicionar = bool(cfg.get("whisper_condicionar", False))     # MELHORIAS 10: desligado desde 22/10
     picados = []
     info["picados"] = picados
+    audio_loop = _audio.ler_audio(fonte_loop) if fonte_loop else None
+
+    # ── quem é quem do lado de lá ──
+    # A separação de vozes usa o processador e só precisa do áudio da chamada; a transcrição usa a
+    # placa de vídeo. Uma não depende da outra, então a separação começa AGORA e roda junto com o
+    # Whisper (07/12/2026: numa reunião de 62 min ela levava 20 min e só começava depois dos 3 min de
+    # transcrição). `diar_em_paralelo: false` volta à ordem antiga.
+    remotos = sessao.participantes_remotos()
+    from sessao import fora_da_medicao
+    daily = fora_da_medicao(sessao)
+    # o atalho de 1 remoto NUNCA vale na daily: 1 nome digitado numa reunião de 7 pessoas é um
+    # nome da lista, não a contagem (09/10/2026: 34 min de 7 pessoas atribuídos ao Mauro)
+    um_so = len(remotos) == 1 and not daily
+    vai_separar = bool(fonte_loop) and cfg.get("diarizar", True) and not um_so
+    n = len(remotos) if len(remotos) >= 2 else -1
+    if cfg.get("diar_nucleos"):
+        os.environ["ATAS_DIAR_NUCLEOS"] = str(int(cfg["diar_nucleos"]))
+    rotulo = "  Separando participantes" + (f" ({n} informados)" if n > 0 else "")
+    fila, tarefa = None, None
+    if vai_separar and cfg.get("diar_em_paralelo", True):
+        from concurrent.futures import ThreadPoolExecutor
+        log(rotulo + ", junto com a transcrição…")
+        fila = ThreadPoolExecutor(max_workers=1, thread_name_prefix="diar")
+        tarefa = fila.submit(_separar, fonte_loop, audio_loop, n, sessao, cfg)
+
     if fonte_mic:
         log("  Transcrevendo você…")
         segs_voce = _passada(modelo, _audio.ler_audio(fonte_mic), "Você", hot,
                              cfg.get("idioma", "pt"), condicionar, picados)
     if fonte_loop:
         log("  Transcrevendo a chamada…")
-        audio_loop = _audio.ler_audio(fonte_loop)
         segs_part = _passada(modelo, audio_loop, "Participante", hot, cfg.get("idioma", "pt"),
                              condicionar, picados)
-    else:
-        audio_loop = None
+    info["segundos_transcricao"] = round(time.time() - t_ini, 1)
 
-    # ── quem é quem do lado de lá ──
-    remotos = sessao.participantes_remotos()
-    from sessao import fora_da_medicao
-    daily = fora_da_medicao(sessao)
     diar = {"status": "pulada"}
     if segs_part and cfg.get("diarizar", True):
-        # o atalho de 1 remoto NUNCA vale na daily: 1 nome digitado numa reunião de 7 pessoas é um
-        # nome da lista, não a contagem (09/10/2026: 34 min de 7 pessoas atribuídos ao Mauro)
-        if len(remotos) == 1 and not daily:
+        if um_so:
             diar = {"status": "pulada", "motivo": "1 participante remoto informado",
                     "falantes": 1}
         else:
-            n = len(remotos) if len(remotos) >= 2 else -1
-            log("  Separando participantes" + (f" ({n} informados)…" if n > 0 else "…"))
-            arq, tmp = fonte_loop, None
             try:
-                if fonte_loop.suffix.lower() != ".pcm":
-                    tmp = pathlib.Path(tempfile.mkdtemp()) / "loop.wav"
-                    _audio.escrever_wav(tmp, audio_loop)
-                    arq = tmp
-                thr, mx, fmin, smin = params_diar(sessao, cfg)
-                res = _diarizar(arq, thr, n, mx, cfg.get("diar_python"), **_teto(fmin, smin))
+                if tarefa is None:
+                    log(rotulo + "…")
+                    res, (thr, mx, fmin, smin), seg_diar = _separar(fonte_loop, audio_loop, n, sessao, cfg)
+                else:
+                    if not tarefa.done():
+                        log("  Transcrição pronta; esperando a separação de participantes terminar…")
+                    res, (thr, mx, fmin, smin), seg_diar = tarefa.result()
                 rot = rotular_participantes(segs_part, res.get("turnos"))
                 diar = {"status": "ok", "modo": res.get("modo"), "falantes": rot,
-                        "grupos_brutos": res.get("brutos")}
+                        "grupos_brutos": res.get("brutos"), "segundos": seg_diar,
+                        "em_paralelo": tarefa is not None}
                 if daily:
                     diar["parametros"] = {"threshold": thr, "max_falantes": mx, "min_fatia": fmin,
                                           "min_segundos": smin, "calibrado": False}
                 log(f"    {rot} participante(s) remoto(s) ({res.get('modo')}; "
-                    f"agrupamento bruto: {res.get('brutos')})")
+                    f"agrupamento bruto: {res.get('brutos')}; separação em {seg_diar:.0f}s)")
             except Exception as e:
                 diar = {"status": "falhou", "detalhe": f"{type(e).__name__}: {e}"[:500]}
                 log(f"    ⚠ diarização falhou — todos do outro lado ficam 'Participante': {e}")
-            finally:
-                if tmp and tmp.exists():
-                    try:
-                        tmp.unlink()
-                        tmp.parent.rmdir()
-                    except OSError:
-                        pass
+    if fila is not None:
+        fila.shutdown(wait=False)       # sem fala do outro lado: o resultado não é usado, não espera
     info["diarizacao"] = diar
 
     segs = segs_voce + segs_part

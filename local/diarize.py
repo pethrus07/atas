@@ -29,6 +29,7 @@ Como o número de falantes é decidido (v2, 30/09/2026):
      reunião normal. Sem esses argumentos, o comportamento é o de sempre (FATIA_MIN, MIN_SEG_S).
 """
 import json
+import os
 import pathlib
 import sys
 import wave
@@ -40,6 +41,19 @@ BASE = pathlib.Path(__file__).parent
 SEG = BASE / "models" / "diar" / "sherpa-onnx-pyannote-segmentation-3-0" / "model.onnx"
 EMB = BASE / "models" / "diar" / "embedding.onnx"
 SR = 16000
+
+
+def nucleos():
+    """Quantos núcleos do processador os modelos usam. O padrão da biblioteca é 1 (medido em 07/12/2026:
+    a separação de uma reunião de 62 min ocupava 1 núcleo de 16 por 20 min). Com 8, o mesmo trecho de
+    10 min caiu de 118 s para 82 s com resultado IDÊNTICO, turno por turno; acima de 8 piora (12 foi
+    mais lento que 8). Vem de ATAS_DIAR_NUCLEOS (config `diar_nucleos`), senão metade dos núcleos
+    lógicos, no máximo 8."""
+    try:
+        n = int(os.environ.get("ATAS_DIAR_NUCLEOS") or 0)
+    except ValueError:
+        n = 0
+    return n if n >= 1 else max(1, min(8, (os.cpu_count() or 2) // 2))
 FATIA_MIN = 0.05     # grupo com menos de 5% da fala não é contado como pessoa
 MIN_SEG_S = 20.0     # ...nem grupo com menos de 20 s de fala no total
 
@@ -62,8 +76,9 @@ def _rodar(audio, threshold, num_clusters):
     cfg = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(SEG)),
+            num_threads=nucleos(),
         ),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB)),
+        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB), num_threads=nucleos()),
         # threshold = distância máxima para dois trechos serem a MESMA pessoa:
         # quanto menor, mais locutores. Voz de loopback varia muito pelo codec.
         clustering=sherpa_onnx.FastClusteringConfig(
@@ -106,7 +121,7 @@ def similaridades(audio, turnos, referencia, max_s=30.0, min_s=2.0):
     tem ele). Cada grupo entra com os turnos mais longos até `max_s`; grupo com menos de `min_s`
     de fala fica de fora (vetor de voz de 1 s não diz nada)."""
     ext = sherpa_onnx.SpeakerEmbeddingExtractor(
-        sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB)))
+        sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB), num_threads=nucleos()))
     ref, sr = _ler(referencia)
     if sr != SR or ref.size < SR * min_s:
         raise RuntimeError("amostra de referência ausente, curta ou fora de 16 kHz")
