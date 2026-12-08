@@ -131,9 +131,12 @@ def claude_cli(cfg):
 # Em 27/11/2026 duas atas ficaram sem estrutura porque a conta padrão bateu o limite semanal
 # ("You've hit your weekly limit"), com outra conta logada e livre na mesma máquina
 # (~/.claude-conta2). Desde então o claude -p tenta a próxima conta quando a atual não pode responder.
+# Em 08/12/2026 a ata das 09:00 ficou sem estrutura do mesmo jeito: o login da conta padrão venceu
+# ("Failed to authenticate: this login reached its time limit… Run `claude auth login`") e esse aviso
+# não estava na lista, então a outra conta nem foi tentada.
 
 _SEM_VAGA = ("hit your", "usage limit", "weekly limit", "limit reached", "please run /login",
-             "invalid api key", "credit balance")
+             "invalid api key", "credit balance", "failed to authenticate", "claude auth login")
 
 
 def contas_claude(cfg):

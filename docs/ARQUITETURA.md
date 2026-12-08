@@ -130,8 +130,8 @@ checagem no meio) e o Pedro achou "um pouquinho too much" na primeira reunião r
 6. **Parar.** Fechar a janela pergunta antes. `parar()` fecha os canais e marca `gravado`.
 7. **`pipeline.processar()`** (§4) numa thread, com batida e trava. A tela "Gerando a ata" mostra a
    etapa em curso, **quanto deve levar e quanto já passou** (`pipeline.estimar`, §6) e, enquanto a
-   transcrição roda, o link **Vou usar o PC agora: modo leve** (§6). Na daily, também a mensagem de
-   alongar.
+   transcrição roda, o link **Vou usar o PC agora: modo leve** (§6). Em toda ata, também a mensagem de
+   levantar, alongar e beber água (`daily.mensagem_de_espera`; era só da daily até 08/12/2026).
 8. **Pronto.** O resultado da ata numa linha, só as etapas que **falharam** (o resto em
    "Detalhes"), "Ver a ata", "Abrir a pasta" (Explorer com o arquivo selecionado) e, em
    cliente, "Publicar para o cliente" e depois "Copiar link e senha".

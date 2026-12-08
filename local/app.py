@@ -651,11 +651,11 @@ class App(tk.Tk):
         ttk.Label(f, text="Gerando a ata", style="T.TLabel").pack(anchor="w")
         ttk.Label(f, text=f"{s.m.get('titulo')} · {round(s.duracao_s() / 60)} min",
                   style="Sub.TLabel", wraplength=_p(370)).pack(anchor="w", pady=(0, _p(20)))
-        # daily: a janela manda o Pedro alongar enquanto espera (09/11/2026)
+        # a janela manda o Pedro alongar e beber água enquanto espera: nasceu na daily (09/11/2026) e
+        # vale para toda ata desde 08/12/2026
         import daily as _daily
         espera = _daily.mensagem_de_espera(s.m.get("formato"))
-        if espera:
-            ttk.Label(f, text=espera, style="T.TLabel", wraplength=_p(370)).pack(anchor="w", pady=(0, _p(12)))
+        ttk.Label(f, text=espera, style="T.TLabel", wraplength=_p(370)).pack(anchor="w", pady=(0, _p(12)))
         # previsão em toda reunião + quanto já passou (07/12/2026): sai do tempo real das últimas atas
         self.l_prev = ttk.Label(f, text="", style="Texto.TLabel", wraplength=_p(370))
         self.l_prev.pack(anchor="w", pady=(0, _p(6)))

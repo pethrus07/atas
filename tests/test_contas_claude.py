@@ -14,6 +14,10 @@ def _resp(texto, erro=True):
 def test_sem_vaga_reconhece_limite_e_login():
     assert config._sem_vaga(json.dumps({"is_error": True, "result": "You've hit your weekly limit · resets Nov 29, 6pm"}))
     assert config._sem_vaga(json.dumps({"is_error": True, "result": "Invalid API key · Please run /login"}))
+    # 08/12/2026: login vencido, texto literal que deixou a ata das 09:00 sem estrutura
+    assert config._sem_vaga(json.dumps({"is_error": True, "result": (
+        "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth "
+        "login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs")}))
     # erro de outro tipo não troca de conta; resposta boa também não; lixo também não
     assert not config._sem_vaga(json.dumps({"is_error": True, "result": "prompt too long"}))
     assert not config._sem_vaga(json.dumps({"is_error": False, "result": "limit of the weekly plan"}))

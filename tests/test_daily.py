@@ -445,8 +445,11 @@ def test_rodada_que_discorda_do_nome_deduzido_vira_lacuna(raiz):
     assert any(l["ref"] == "Participante 2" and "a rodada aponta Rogério" in l["falta"] for l in a["lacunas"])
 
 
-def test_mensagem_de_espera_so_na_daily_e_manda_alongar():
+def test_mensagem_de_espera_manda_alongar_em_toda_ata():
     m = daily.mensagem_de_espera("daily")
     assert "alonga" in m and " min" not in m, "a previsão de tempo agora é da janela (pipeline.estimar), em toda reunião"
-    assert daily.mensagem_de_espera("reunião") is None
-    assert daily.mensagem_de_espera(None) is None
+    assert "ata da daily" in m
+    for formato in ("reunião", "celular", None):         # 08/12/2026: toda ata fechada, não só a daily
+        outra = daily.mensagem_de_espera(formato)
+        assert "alonga" in outra and "água" in outra and " min" not in outra
+        assert "daily" not in outra, "fora da daily o texto não fala em daily"

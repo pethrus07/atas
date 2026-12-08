@@ -493,10 +493,10 @@ def buscar(ata, segs, termo, pessoa=None, frente=None):
 
 def mensagem_de_espera(formato):
     """O que a janela "Gerando a ata" mostra enquanto espera (09/11/2026, pedido do Pedro): em vez de
-    ficar olhando a barra, ele levanta e alonga. Fora da daily não há mensagem. O tempo previsto saiu
-    daqui em 07/12/2026: a janela mostra a estimativa em toda reunião (pipeline.estimar), e o "metade
-    da duração" que estava aqui ficou velho quando a separação de vozes caiu de 20 min para 5."""
-    if formato != "daily":
-        return None
-    return ("Enquanto a ata da daily não sai, aproveita: levanta, alonga pescoço, ombros, punhos e "
+    ficar olhando a barra, ele levanta e alonga. Nasceu só na daily; desde 08/12/2026 vale para toda
+    ata fechada ("achei positivo"), mudando só o nome da ata no texto. O tempo previsto saiu daqui em
+    07/12/2026: a janela mostra a estimativa em toda reunião (pipeline.estimar), e o "metade da
+    duração" que estava aqui ficou velho quando a separação de vozes caiu de 20 min para 5."""
+    qual = "a ata da daily" if formato == "daily" else "a ata"
+    return (f"Enquanto {qual} não sai, aproveita: levanta, alonga pescoço, ombros, punhos e "
             "costas, e bebe um copo de água. O aviso chega quando terminar.")

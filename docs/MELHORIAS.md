@@ -326,7 +326,8 @@ existia na daily, e a conta era metade da duração, já velha). Pedido: escolhe
   do mesmo jeito (daily ou não, rápido ou leve; fora as que caíram na reserva e as de menos de 5 min).
   Sem histórico vale o palpite de 0,2 vez a duração (os 13 min 55 s para 68 min acima); o do modo leve,
   0,25, é conta, não medição. A daily usa o mesmo palpite até a primeira daily no motor novo. A
-  mensagem de alongar da daily ficou, sem o número.
+  mensagem de alongar da daily ficou, sem o número. Em 08/12/2026, a pedido do Pedro ("achei
+  positivo"), ela passou a aparecer em toda ata fechada, não só na daily.
 - Achado da conferência por foto da tela: o primeiro texto do link ligado passava da largura da janela
   e saía cortado; encurtado. E o teste do intervencionista escrevia no `atas.log` de verdade a cada
   rodada da suíte (as linhas `alinhamento-valter` do log são de teste, não de reunião); corrigido.
