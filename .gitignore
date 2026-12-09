@@ -23,3 +23,6 @@ __pycache__/
 # v2
 local/atas.log
 .pytest_cache/
+
+# Dossiê do modo entrevista (vida profissional do Pedro e a vaga do dia)
+local/entrevista/

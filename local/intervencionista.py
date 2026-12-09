@@ -230,10 +230,15 @@ def _card(texto, frentes):
     return None
 
 
+# Nome de projeto que, sem acento, é palavra comum da conversa. Nos registros reais (nov e dez/2026) o
+# projeto "Ágora" disparou mais de 30 vezes porque alguém disse "agora": era o gatilho mais frequente.
+_NOME_COMUM = {"agora", "hoje", "aqui", "tudo", "nada", "bem", "casa"}
+
+
 def _projeto(texto, projetos):
     if len(_ata.norm(texto).split()) < 6:
         return None
-    nome = next((p for p in projetos if _ata._contem(p, texto)), None)
+    nome = next((p for p in projetos if _ata.norm(p) not in _NOME_COMUM and _ata._contem(p, texto)), None)
     if nome and _MARCADOR_FATO.search(_ata.norm(texto)):
         return nome
     return None
@@ -397,6 +402,9 @@ def fonte_conferida(fonte, cfg):
     return False
 
 
+_CONTA_BOA = {}                  # a pasta de configuração do Claude que respondeu por último
+
+
 def chamar_claude(g, contexto, sessao_m, cfg, guardar_proc=None):
     """Roda o claude -p com Read/Grep/Glob e devolve {sabe, resposta, fonte, segundos, custo_usd,
     modelo}. Levanta com o motivo. `guardar_proc(p)` recebe o processo (para matar no fim da gravação)."""
@@ -419,18 +427,35 @@ def chamar_claude(g, contexto, sessao_m, cfg, guardar_proc=None):
         cmd += ["--model", modelo]
     if c.get("esforco"):
         cmd += ["--effort", str(c["esforco"])]
+    # Conta por conta (09/12/2026): em 04/12 e 08/12 as 34 chamadas de três reuniões falharam todas, por
+    # limite e por login vencido na conta padrão, com a outra conta livre. A que respondeu fica lembrada
+    # e vai primeiro nas chamadas seguintes.
+    import os
+    contas = _config.contas_claude(cfg)
+    if _CONTA_BOA.get("pasta") in contas:
+        contas = [_CONTA_BOA["pasta"], *[x for x in contas if x != _CONTA_BOA["pasta"]]]
     t0 = time.time()
-    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         cwd=str(projetos), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if guardar_proc:
-        guardar_proc(p)
-    try:
-        out, err = p.communicate(timeout=float(c["timeout_s"]))
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.communicate()
-        raise RuntimeError(f"sem resposta em {c['timeout_s']} s")
-    saida = out.decode("utf-8", "replace")
+    for i, pasta in enumerate(contas):
+        env = dict(os.environ)
+        if pasta:
+            env["CLAUDE_CONFIG_DIR"] = pasta
+        else:
+            env.pop("CLAUDE_CONFIG_DIR", None)
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             cwd=str(projetos), env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if guardar_proc:
+            guardar_proc(p)
+        try:
+            out, err = p.communicate(timeout=float(c["timeout_s"]))
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            raise RuntimeError(f"sem resposta em {c['timeout_s']} s")
+        saida = out.decode("utf-8", "replace")
+        if i + 1 < len(contas) and _config._sem_vaga(saida):
+            continue                                 # esta conta não pode responder: tenta a próxima
+        _CONTA_BOA["pasta"] = pasta
+        break
     try:
         dado = json.loads(saida)
     except json.JSONDecodeError:

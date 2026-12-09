@@ -155,6 +155,8 @@ class App(tk.Tk):
         self.s = self.g = self.av = None
         self.iv = None                  # intervencionista (22/10/2026): liga reunião a reunião
         self.cartao = None
+        self.ev = self.painel = self.at_ev = None      # modo entrevista (09/12/2026)
+        self._aviso_ev = None
         self.gpu = None                 # None = ainda conferindo; o intervencionista só aparece com GPU
         threading.Thread(target=self._conferir_gpu, daemon=True).start()
         self.gt = None                  # gravador do treino (separado: parar um treino nunca gera ata)
@@ -185,7 +187,7 @@ class App(tk.Tk):
                 self.q.get_nowait()()
         except queue.Empty:
             pass
-        self.after(100, self._drenar)
+        self.after(40, self._drenar)        # 40 ms: o painel da entrevista escreve a resposta aos pedaços
 
     def _fechar(self):
         if self.gt is not None:
@@ -321,12 +323,16 @@ class App(tk.Tk):
         self.v_ao_vivo = tk.BooleanVar(value=bool(self.cfg.get("ao_vivo")))
         # intervencionista (22/10/2026): desligado por padrão, reunião a reunião (nunca vem do config)
         self.v_interv = tk.BooleanVar(value=False)
+        # entrevista (09/12/2026): respostas num painel ao lado do Meet; também reunião a reunião
+        self.v_entrev = tk.BooleanVar(value=False)
         corpo, resumo = self._recolhivel(f, "Mais opções", "")
 
         def atualizar(*_):
             partes = [self.v_projeto.get().strip() or "sem projeto",
                       "ata pelo Claude" if self.v_claude.get() else "sem Claude"]
-            if self.v_interv.get():
+            if self.v_entrev.get():
+                partes.append("entrevista (painel de respostas)")
+            elif self.v_interv.get():
                 partes.append("ao vivo + intervencionista")
             elif self.v_ao_vivo.get():
                 partes.append("ao vivo")
@@ -352,11 +358,19 @@ class App(tk.Tk):
         def ao_vivo_mudou():
             if not self.v_ao_vivo.get():
                 self.v_interv.set(False)         # sem ao vivo não há o que o intervencionista ler
+                self.v_entrev.set(False)
             atualizar()
 
         def interv_mudou():
             if self.v_interv.get():
                 self.v_ao_vivo.set(True)         # ligar o intervencionista liga o ao vivo junto
+                self.v_entrev.set(False)         # um ou outro: a entrevista tem o caminho dela
+            atualizar()
+
+        def entrev_mudou():
+            if self.v_entrev.get():
+                self.v_ao_vivo.set(True)
+                self.v_interv.set(False)
             atualizar()
         ttk.Checkbutton(corpo, text="Transcrição ao vivo (o Claude acompanha a reunião)",
                         variable=self.v_ao_vivo, command=ao_vivo_mudou).pack(anchor="w")
@@ -368,6 +382,8 @@ class App(tk.Tk):
                 self.cb_interv = ttk.Checkbutton(corpo, text="Intervencionista (responde sozinho num cartão)",
                                                  variable=self.v_interv, command=interv_mudou)
                 self.cb_interv.pack(anchor="w")
+                ttk.Checkbutton(corpo, text="Entrevista (respostas num painel ao lado do Meet)",
+                                variable=self.v_entrev, command=entrev_mudou).pack(anchor="w")
         self._mostrar_interv = mostrar_interv
         if self.gpu:
             mostrar_interv()
@@ -390,9 +406,10 @@ class App(tk.Tk):
                     "projeto": self.v_projeto.get().strip(),
                     "formato": formato_da_tela(self.v_tipo.get(), self.v_formato.get()),
                     "participantes": [p.strip() for p in self.v_part.get().split(",") if p.strip()]}
-        self.ctx["intervencionista"] = bool(self.v_interv.get() and self.gpu)
+        self.ctx["entrevista"] = bool(self.v_entrev.get() and self.gpu)
+        self.ctx["intervencionista"] = bool(self.v_interv.get() and self.gpu and not self.ctx["entrevista"])
         self.cfg["estruturar"] = self.v_claude.get()
-        self.cfg["ao_vivo"] = self.v_ao_vivo.get() or self.ctx["intervencionista"]
+        self.cfg["ao_vivo"] = self.v_ao_vivo.get() or self.ctx["intervencionista"] or self.ctx["entrevista"]
         self.b_gravar.configure(text="Preparando o áudio…", state="disabled")
         self._preparar_gravacao()
 
@@ -429,8 +446,11 @@ class App(tk.Tk):
         _log(f"gravando {self.s.id} · mic {disp['mic'].name} "
              f"({getattr(disp['mic'], 'via', 'soundcard')}) · loop "
              f"{disp['loop'].name if disp['loop'] else None}")
-        self.av = self.iv = None
-        if self.cfg.get("ao_vivo"):
+        self.av = self.iv = self.ev = None
+        self._aviso_ev = None
+        if c.get("entrevista"):
+            self._ligar_entrevista()             # sobe o ao vivo no modo pausa, o Claude vivo e o painel
+        elif self.cfg.get("ao_vivo"):
             self._ligar_ao_vivo()
         if c.get("intervencionista"):
             self._ligar_interv()
@@ -484,6 +504,64 @@ class App(tk.Tk):
         self.av = ao_vivo.AoVivo(self.s, self.cfg)
         self.av.start()
 
+    # ── entrevista (09/12/2026, ARQUITETURA §23) ─────────────────────────────
+    def _ligar_entrevista(self):
+        """Ao vivo cortado por pausa + Claude em sessão viva + painel ao lado do Meet. Ctrl+Alt+R pede
+        resposta na hora. Tudo é conferido na abertura: o painel diz se o Claude não respondeu."""
+        import ao_vivo
+        import atalho
+        import entrevista
+        c = entrevista.config(self.cfg)
+        dossie, _caminho = entrevista.ler_dossie(self.cfg)
+        self.av = ao_vivo.AoVivo(self.s, self.cfg, modo="pausa", modelo=c["ao_vivo_modelo"], idioma=c["idioma"],
+                                 hotwords=entrevista.termos_do_dossie(dossie, c.get("termos") or []))
+        self.av.start()
+
+        def pedir():
+            ev = self.ev
+            if ev is not None:
+                ev.pedir_agora()
+        try:
+            self.painel = entrevista.Painel(self, escala=ESCALA, ao_pedir=pedir,
+                                            atalho_txt=atalho.legivel(c["atalho"]))
+        except Exception:
+            _log(traceback.format_exc())
+            self.painel = None
+        self.ev = entrevista.Entrevista(self.s, self.cfg, self.av,
+                                        ao_evento=lambda e: self.q.put(lambda: self._evento_entrevista(e)))
+        self.ev.start()
+        try:
+            self.at_ev = atalho.iniciar(pedir, c["atalho"], ident=0xA7A6)
+            if self.at_ev.erro:
+                self._aviso_ev = self.at_ev.erro.replace("use o botão Marcar", "use o link do painel")
+                self.at_ev = None
+        except Exception as e:
+            _log(traceback.format_exc())
+            self._aviso_ev = f"atalho da entrevista indisponível ({e}): use o link do painel"
+        _log(f"entrevista ligada em {self.s.id} · dossiê {'ok' if dossie else 'AUSENTE'} · "
+             f"ao vivo {c['ao_vivo_modelo']} · claude {c['modelo']}")
+
+    def _evento_entrevista(self, e):
+        if self.painel is not None and self.ev is not None:
+            try:
+                self.painel.evento(e)
+            except Exception:
+                _log(traceback.format_exc())
+
+    def _desligar_entrevista(self):
+        ev, self.ev = self.ev, None
+        if ev is not None:
+            ev.parar()
+            u = ev.ultimo or {}
+            _log(f"entrevista desligada: {ev.chamadas} chamadas · {ev.respostas} respostas · "
+                 f"último atraso {u.get('atraso_s')} s")
+        at, self.at_ev = self.at_ev, None
+        if at is not None:
+            at.parar()
+        painel, self.painel = self.painel, None
+        if painel is not None:
+            painel.fechar()
+
     def _ligar_interv(self, desde_t=0.0):
         """Liga a thread que lê o ao-vivo.md e chama o Claude quando o filtro acha algo. Sem ao vivo
         rodando, liga o ao vivo junto (ele começa do zero e transcreve o que já foi gravado; o
@@ -508,7 +586,7 @@ class App(tk.Tk):
             self.cartao = None
 
     def _alternar_interv(self):
-        if self.g is None:
+        if self.g is None or getattr(self, "ev", None) is not None:
             return
         if self.iv is not None:
             self._desligar_interv()
@@ -518,6 +596,14 @@ class App(tk.Tk):
 
     def _texto_interv(self):
         if getattr(self, "l_interv", None) is None:
+            return
+        ev = getattr(self, "ev", None)
+        if ev is not None:                       # entrevista: a linha só informa (o painel é a tela dela)
+            n, u = ev.respostas, ev.ultimo or {}
+            txt = "Entrevista ligada" + (f" · {n} resposta{'s' if n != 1 else ''}" if n else "")
+            if u.get("atraso_s") is not None:
+                txt += f" · última em {u['atraso_s']:.1f} s"
+            self.l_interv.configure(text=txt, cursor="")
             return
         iv = self.iv
         if iv is None:
@@ -621,6 +707,8 @@ class App(tk.Tk):
                                f"voltou por {_curto(c.trocas[-1][9:])}")
         if self.av is not None and self.av.erro:
             alertas.append(self.av.erro)
+        if self._aviso_ev:
+            alertas.append(self._aviso_ev)
         self._texto_interv()
         self.l_alerta.configure(text="\n".join(dict.fromkeys(alertas)))
         self.after(250, self._tique)
@@ -631,6 +719,7 @@ class App(tk.Tk):
             return
         self._desligar_atalho()
         self._desligar_interv()
+        self._desligar_entrevista()
         if self.av is not None:
             self.av.parar()
         g.parar()

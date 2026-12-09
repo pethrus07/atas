@@ -60,8 +60,10 @@ class AtalhoGlobal(threading.Thread):
 
     _ID = 0xA7A5
 
-    def __init__(self, callback, atalho=PADRAO):
+    def __init__(self, callback, atalho=PADRAO, ident=None):
         super().__init__(daemon=True, name="atalho-marcar")
+        if ident is not None:
+            self._ID = ident                     # segundo atalho ao mesmo tempo (entrevista): id próprio
         self.callback = callback
         self.atalho = atalho or PADRAO
         self.mods, self.vk = ler(self.atalho)
@@ -111,9 +113,9 @@ class AtalhoGlobal(threading.Thread):
         return not self.is_alive()
 
 
-def iniciar(callback, atalho=PADRAO, espera_s=2):
+def iniciar(callback, atalho=PADRAO, espera_s=2, ident=None):
     """Sobe a thread e espera o registro. Devolve o AtalhoGlobal (veja `.erro`)."""
-    a = AtalhoGlobal(callback, atalho)
+    a = AtalhoGlobal(callback, atalho, ident)
     a.start()
     a.pronto.wait(espera_s)
     return a
