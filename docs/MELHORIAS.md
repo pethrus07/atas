@@ -456,7 +456,7 @@ Lição: a suspeita era o agrupamento ("é o botão sensível", dizia a arquitet
 ido em trocar agrupador. O que achou a causa foi medir o teto primeiro (2,7%: a segmentação presta) e
 depois medir a peça seguinte sozinha, em trechos limpos (28% de erro: o vetor não presta).
 
-## 25. Modo entrevista (09/12/2026) · ✅ medido em ensaio · ⏳ primeira entrevista real no mesmo dia, às 10:00
+## 25. Modo entrevista (09/12/2026) · ✅ usado na primeira entrevista real e calibrado com ela no mesmo dia
 
 **Pedido.** Na manhã da entrevista da Phenosync: "o intervencionista deve estar impecável e super rápido",
 "respostas mais rápidas para responder as perguntas da entrevista", num painel ao lado do Meet.
@@ -485,9 +485,21 @@ defeitos antes do uso: pergunta transcrita sem "?" não disparava; "—." ia par
 falha na pergunta que cresceu não era refeita; "Tudo bem, qual banco você prefere?" caía como cumprimento.
 Os quatro consertados no mesmo dia. Suíte: 352 rápidos + 8 lentos.
 
-**Falta.** Ler o `intervencoes.jsonl` da entrevista de verdade (atraso real, perguntas perdidas, respostas
-que atrapalharam) e calibrar pausa, silêncio e portão com ele. Um comando que monte o dossiê sozinho a
-partir de `hermes/curriculos/base/fatos.json` e da vaga.
+**Primeira entrevista real (09/12, 10:00, 33 min) e calibração.** Rodou sem erro: 55 chamadas, 40 respostas,
+2,64 s de mediana do fim da pergunta ao texto, US$ 0,024. O que a leitura do registro mostrou e o que mudou:
+- A apresentação da empresa disparou 14 chamadas em 6 minutos (pergunta retórica) → turno com mais de 20 s
+  só passa pergunta feita a ele. As mesmas 55 chamadas repetidas contra o portão novo: 33 passam, 13 de 13
+  perguntas de verdade mantidas, ruído de 27 para 6.
+- 16 de 40 respostas com comentário, instrução ou terceira pessoa ("Pergunta aberta: …", "Diga: …", "Pedro
+  tem 20 anos") → prompt `entrevista-2` e filtro de saída; na repetição com o Claude de verdade, nenhuma.
+- O painel negou o que ele fez ("IoT em produção, ainda não") porque o dossiê veio do currículo →
+  `base.md` com a vida profissional inteira, lido junto do dossiê da vaga, e a regra de só dizer "ainda não"
+  para o que o dossiê nega.
+- 13 linhas "e-mail." inventadas no canal da chamada → fala curta com confiança baixa é descartada (13 de
+  13 no áudio da sessão, 6 de 6 falas curtas de verdade mantidas).
+- Sessão gravada como "cliente" com projeto errado → corrigida para carreira.
+Suíte: 412 rápidos + 8 lentos. Detalhe e limites em `ARQUITETURA.md` §23.
 
-Lição: a descrição dizia "pronto, falta a primeira reunião real"; o registro dizia "usado dez vezes e mudo
-nas três últimas". Antes de melhorar, ler o que a ferramenta gravou.
+**Falta.** Uma segunda entrevista para conferir a calibração (o gabarito veio de uma só). Saber se ele lê o
+painel: nas três perguntas em que a resposta do painel era melhor que a dele, não usou. Um comando que monte
+o dossiê da vaga sozinho a partir de `hermes/curriculos/base/fatos.json` e da vaga.

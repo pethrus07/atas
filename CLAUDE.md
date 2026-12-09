@@ -65,9 +65,11 @@ não no principal (§5 e §14).
   tempo. Não há gabarito de chamada em português: a conferência de ouvido do Pedro está pendente
   (`docs/MELHORIAS.md` §24). As atas anteriores a essa data têm a separação antiga.
 - **Modo entrevista desde 09/12/2026** (`local/entrevista.py`, `docs/ARQUITETURA.md` §23): resposta em ~2 s
-  num painel ao lado do Meet, com Claude em sessão viva e o ao vivo cortado por pausa. O dossiê de cada
-  entrevista fica em `local/entrevista/dossie.md`, **fora do git**, e é a única fonte de experiência, cargo e
-  número: escrever nele também o que o Pedro NÃO fez. Antes de dizer que o intervencionista ou a entrevista
+  num painel ao lado do Meet, com Claude em sessão viva e o ao vivo cortado por pausa. Usado e calibrado na
+  primeira entrevista real, no mesmo dia. Em `local/entrevista/`, **fora do git**: `base.md` (a vida
+  profissional inteira dele, vale para toda vaga) e `dossie.md` (a vaga da vez). São a única fonte de
+  experiência, cargo e número: o base tem de ter TODO cliente e projeto, não só o currículo (o painel negou
+  o que ficou de fora), e o que o Pedro NÃO fez com todas as letras. Antes de dizer que o intervencionista ou a entrevista
   "funcionam", ler o `intervencoes.jsonl` das últimas reuniões: em 04/12 e 08/12 foram 34 chamadas e 34
   erros de conta sem ninguém ver.
 - Login padrão do wrangler desta máquina = conta pessoal (`docs/ARQUITETURA.md` §14); o

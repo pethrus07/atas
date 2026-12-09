@@ -4,6 +4,7 @@ do entrevistador, Claude vivo falso e o registro. Sem GPU, sem Claude de verdade
 import threading
 import time
 
+import numpy as np
 import pytest
 
 import ao_vivo
@@ -160,7 +161,127 @@ def test_interrogativo_sem_ponto_de_interrogacao_deveria_passar(txt):
     assert entrevista.parece_pergunta(txt, "pt", ["Pedro"])
 
 
+# ── calibração com a 1ª entrevista real (09/12/2026): as frases como o ao vivo as escreveu ──
+@pytest.mark.parametrize("txt", [
+    "Então, esse é um tipo de barra que a gente usa. Tá vendo essa barra aqui de alumínio?",
+    "É longe de ti, né, cara?",
+    "Eu e o Vini fomos pra lá em outubro, acho que foi, né Vini?",
+    "Às vezes 50, tem muitos lotes que é 50 também, né, Vini?",
+    "Ok? Ah não, show de bola Hum?",
+    "Tá escutando bem aí, Pedro?",
+    "e também como ele faz em uma hora a gente consegue contar todos os dias essas plantas",
+    "Eu só sei como agrônomo, só sei o que precisa fazer, o que o agrônomo precisa",
+    "Como o nosso sistema ele funciona, ele tem uma movimentação mecânica muito grande",
+    "tu tem meu WhatsApp, qualquer coisa, tu manda mensagem",
+])
+def test_ruido_da_entrevista_real_nao_passa(txt):
+    assert not entrevista.parece_pergunta(txt, "pt", ["Pedro"])
+
+
+@pytest.mark.parametrize("txt", [
+    "Tu tem algum contato com o Agro então?",
+    "E que informação o pessoal busca?",
+    "Ah, e qual que é o objetivo dessa aplicação?",
+    "e da parte de desenvolvimento de IoT, ali pensando em Python? Já chegou a lidar com alguma coisa?",
+    "se tu quiser começar introduzindo-te aí, como tu chegou até aqui também, os principais desafios que tu pegou",
+    "já chegou a lidar com esses pipelines, como foi",
+    "o que que tu chegou a mexer já Pedro",
+])
+def test_perguntas_da_entrevista_real_passam(txt):
+    assert entrevista.parece_pergunta(txt, "pt", ["Pedro"])
+
+
+@pytest.mark.parametrize("txt", [
+    "é um lote excelente. E como o pessoal sabe se está acima de 95, se está abaixo de 95?",
+    "Quantas unidades vai aqui dentro, Vini? Nessa estufa aqui, tu sabe?",
+    "A gente tem várias stacks também. Como é que funciona a estrutura? Tudo em microsserviço.",
+    "Quando a gente compra, compra e vai montando. Qual é o segredo? É a lente.",
+])
+def test_no_monologo_pergunta_retorica_nao_passa(txt):
+    assert not entrevista.parece_pergunta(txt, "pt", ["Pedro"], so_dirigida=True)
+
+
+def test_a_mesma_retorica_fora_do_monologo_e_pergunta():
+    assert entrevista.parece_pergunta("E como o pessoal sabe se está acima de 95, se está abaixo de 95?", "pt", ["Pedro"])
+
+
+@pytest.mark.parametrize("txt", [
+    "não tem nada de monolito aqui. Em relação às responsabilidades ali de QA, Pedro, quais são suas principais "
+    "responsabilidades ali?",
+    "eu não tô vendo aqui no seu currículo. Já chegou a desenvolver modelo utilizando algum framework específico ou "
+    "nessa parte tu não chegou a mexer?",
+    "isso aqui é uma estufa agrícola. Você já viu uma estufa alguma vez na vida?",
+    "se tu quiser começar introduzindo-te aí, como tu chegou até aqui também, os principais desafios que tu pegou",
+    "Eu não sei se você tem alguma dúvida, Pedro, em relação à empresa",
+    "E por isso que a gente chegou em ti aí, Pedro. Beleza? Então, pode falar",
+])
+def test_no_monologo_pergunta_feita_a_ele_passa(txt):
+    assert entrevista.parece_pergunta(txt, "pt", ["Pedro"], so_dirigida=True)
+
+
+def test_dirigida_e_segunda_pessoa_ou_o_nome():
+    assert entrevista.dirigida("qual que é o teu conhecimento", ["Pedro"])
+    assert entrevista.dirigida("O que acha disso, Pedro?", ["Pedro"])
+    assert not entrevista.dirigida("E como o pessoal sabe se está acima de 95?", ["Pedro"])
+
+
 # ── limpar, termos e mensagem ───────────────────────────────────────────────
+@pytest.mark.parametrize("linha", [
+    "Não é pergunta para mim; \"bom dia\" e cumprimento",
+    "Conversa de apresentação e localização; nada para responder agora",
+    "Pergunta pessoal sobre experiência de campo; só ele responde",
+    "Pergunta aberta: me apresentar e dizer por que estou aqui",
+    "Não está no currículo; o nome da empresa não consta no dossiê",
+    "Diga: é uma empresa de automação e robótica da região",
+    "Pergunte o que roda em Lambda e o que roda em EC2",
+    "Se perguntarem: \"Não sei dizer quem acessa\"",
+    "Contato com agro: sem projeto de campo no currículo; não diga experiência",
+    "Ligue ao Rufus: automação com IAM e OIDC",
+    "Estágio em 2024, efetivação em jun/2025 até fev/2026; Pedro tem 20 anos",
+])
+def test_linha_que_nao_e_fala_dele_nao_vai_para_a_tela(linha):
+    """Todas saíram no painel na entrevista de 09/12: comentário, instrução e terceira pessoa."""
+    assert entrevista.nao_e_fala(linha, "Pedro")
+    assert entrevista.limpar("• " + linha, "Pedro") == ""
+
+
+@pytest.mark.parametrize("linha", [
+    "Uso Claude Code no dia a dia, com revisão antes de produção",
+    "Conta de emergência: plântulas nascidas sobre sementes semeadas",
+    "O que roda em Lambda e o que roda em EC2 hoje?",
+    "Kubernetes ainda não usei; conheço o conceito",
+    "Modbus TCP e MQTT no Ware IoT, publicado na Play",
+])
+def test_fala_dele_fica(linha):
+    assert not entrevista.nao_e_fala(linha, "Pedro")
+
+
+def test_limpar_tira_so_a_linha_ruim_e_completa_com_a_seguinte():
+    bruto = ("• Não está no currículo; o nome da empresa não consta no dossiê\n• Celiware, de São Paulo\n"
+             "• Diga: posso mandar pelo chat\n• Automação industrial\n• Cliente desde 2025")
+    assert entrevista.limpar(bruto, "Pedro") == "• Celiware, de São Paulo\n• Automação industrial\n• Cliente desde 2025"
+    assert entrevista.limpar_cru(bruto).count("\n") == 2 and "dossiê" in entrevista.limpar_cru(bruto)
+
+
+def test_mensagem_de_turno_comprido_separa_o_que_vinha_antes_da_pergunta():
+    antes = " ".join(["a gente tem várias stacks e tudo em microsserviço"] * 8)
+    foco = "Em relação a QA, Pedro, quais são suas principais responsabilidades?"
+    turno = {"t": 100, "texto": antes + " " + foco, "foco": foco}
+    linhas = entrevista.mensagem([], turno, "Pedro").splitlines()
+    assert linhas[0] == f"O entrevistador vinha dizendo [01:40]: {antes}"
+    assert linhas[-1] == f"PERGUNTA AGORA, Entrevistador: {foco}"
+    curto = {"t": 100, "texto": "Beleza. " + foco, "foco": foco}
+    assert entrevista.mensagem([], curto, "Pedro") == f"PERGUNTA AGORA [01:40], Entrevistador: Beleza. {foco}"
+
+
+def test_ler_dossie_junta_o_base_antes_da_vaga(tmp_path):
+    (tmp_path / "base.md").write_text("QUEM-E-ELE\n", encoding="utf-8")
+    cfg = {"entrevista": {"dossie": str(tmp_path / "vaga.md")}}
+    assert entrevista.ler_dossie(cfg)[0] == "QUEM-E-ELE"                 # só o base: já serve
+    (tmp_path / "vaga.md").write_text("A-VAGA\n", encoding="utf-8")
+    assert entrevista.ler_dossie(cfg)[0] == "QUEM-E-ELE\n\nA-VAGA"
+
+
 def test_limpar_normaliza_marcadores_e_corta_em_3_linhas():
     bruto = "- Lambda em produção ainda não\n* Mesmo modelo no Cloudflare Workers\n\n• Curso de CDK em 04/12\nquarta linha"
     assert entrevista.limpar(bruto) == ("• Lambda em produção ainda não\n• Mesmo modelo no Cloudflare Workers\n"
@@ -256,7 +377,7 @@ class ClaudeFalso:
         self.recebidas.append(texto)
         if self.erro:
             raise RuntimeError(self.erro)
-        resp = self.respostas.pop(0) if self.respostas else "• resposta direta\n• prova do dossiê"
+        resp = self.respostas.pop(0) if self.respostas else "• resposta direta\n• prova do projeto"
         if parcial:
             parcial(resp[:len(resp) // 2])
             parcial(resp)
@@ -291,7 +412,7 @@ def test_pergunta_com_o_entrevistador_calado_chama_uma_vez_e_mostra(sessao):
     item = ev.passo()
     assert len(claude.recebidas) == 1 and Q1 in claude.recebidas[0]
     assert item["evento"] == "entrevista" and item["mostrado"] is True and item["origem"] == "auto"
-    assert item["resposta"] == "• resposta direta\n• prova do dossiê"
+    assert item["resposta"] == "• resposta direta\n• prova do projeto"
     assert tipos(eventos) == ["ouvindo", "pensando", "parcial", "parcial", "final", "estado"]
     final = next(e for e in eventos if e["tipo"] == "final")
     assert final["id"] == 1 and final["pergunta"] == Q1 and final["t"] == "00:10" and final["texto"] == item["resposta"]
@@ -412,9 +533,55 @@ def test_turno_curto_ou_sem_cara_de_pergunta_nao_chama(sessao):
     assert ev.passo() is None and claude.recebidas == []
 
 
+def test_apresentacao_da_empresa_com_pergunta_retorica_nao_chama(sessao):
+    """09/12: a apresentação do produto rendeu 14 chamadas em 6 minutos. Turno com mais de `monologo_s`
+    só passa pergunta feita a ele."""
+    ev, av, claude, _ = montar(sessao)
+    av.disse(10, 22, "Participante", "A gente desenvolveu aquele hardware, tem os trilhos e a câmera.")
+    av.disse(22.3, 40, "Participante", "São três repetições de cada lote. E como o pessoal sabe se está acima de 95?")
+    assert ev.passo() is None and claude.recebidas == []
+    av.disse(40.4, 47, "Participante", "Tem que plantar e contar. Tu já viu uma estufa alguma vez na vida, Pedro?")
+    item = ev.passo()
+    assert item is not None and len(claude.recebidas) == 1
+    assert "Tu já viu uma estufa" in claude.recebidas[0]
+
+
+def test_a_mesma_retorica_em_turno_curto_chama(sessao):
+    ev, av, claude, _ = montar(sessao)
+    av.disse(10, 14, "Participante", "E como o pessoal sabe se está acima de 95?")
+    assert ev.passo() is not None and len(claude.recebidas) == 1
+
+
+def test_monologo_s_e_configuravel(sessao):
+    cfg = {**CFG, "entrevista": {**(CFG.get("entrevista") or {}), "monologo_s": 600}}
+    ev, av, claude, _ = montar(sessao, cfg=cfg)
+    av.disse(10, 22, "Participante", "A gente desenvolveu aquele hardware, tem os trilhos e a câmera.")
+    av.disse(22.3, 40, "Participante", "São três repetições de cada lote. E como o pessoal sabe se está acima de 95?")
+    assert ev.passo() is not None
+
+
+def test_resposta_que_e_so_comentario_nao_aparece_e_fica_no_registro(sessao):
+    ev, av, claude, eventos = montar(sessao, ClaudeFalso(
+        respostas=["• Pergunta pessoal sobre experiência de campo; só ele responde"]))
+    av.disse(10, 14, "Participante", Q1)
+    item = ev.passo()
+    assert item["mostrado"] is False and item["resposta"] == "" and item["bruto"].startswith("• Pergunta pessoal")
+    assert "final" not in tipos(eventos) and tipos(eventos)[-2:] == ["nada", "estado"]
+    assert ev.respostas == 0
+
+
+def test_resposta_com_uma_linha_de_instrucao_mostra_as_outras(sessao):
+    ev, av, claude, _ = montar(sessao, ClaudeFalso(
+        respostas=["• Lambda em produção ainda não\n• Diga que fez os cursos\n• Workers em produção na Cloudflare"]))
+    av.disse(10, 14, "Participante", Q1)
+    item = ev.passo()
+    assert item["resposta"] == "• Lambda em produção ainda não\n• Workers em produção na Cloudflare"
+    assert item["mostrado"] is True and "Diga que" in item["bruto"]
+
+
 def test_resposta_travessao_vira_evento_nada_e_nada_e_mostrado(sessao):
     ev, av, claude, eventos = montar(sessao, ClaudeFalso(respostas=["—"]))
-    av.disse(10, 14, "Participante", "Aqui a gente almoça meio-dia, você sabe como é, né? Vida de escritório.")
+    av.disse(10, 14, "Participante", "Como é que funciona o almoço aqui? A gente sai meio-dia, vida de escritório.")
     item = ev.passo()
     assert item["mostrado"] is False and item["resposta"] == "" and item["sabe"] is False
     assert "final" not in tipos(eventos) and {"tipo": "nada", "id": 1} in eventos
@@ -688,3 +855,53 @@ def test_claude_vivo_fechado_nao_aceita_pergunta(tmp_path):
     with pytest.raises(RuntimeError, match="não está aberta"):
         c.perguntar("teste")
     c.fechar()                                       # fechar duas vezes não quebra
+
+
+# ── o ao vivo por pausa: fala curta inventada não vira linha (09/12/2026) ───
+class _Seg:
+    def __init__(self, text, avg_logprob=-0.4, compression_ratio=1.0):
+        self.text, self.avg_logprob, self.compression_ratio = text, avg_logprob, compression_ratio
+
+
+class _ModeloDeFalas:
+    def __init__(self, segs):
+        self.segs, self.kw = segs, None
+
+    def transcribe(self, x, **kw):
+        self.kw = kw
+        return iter(self.segs), None
+
+
+def _av(termos=()):
+    return ao_vivo.AoVivo(None, {}, modo="pausa", modelo="x", idioma="pt", hotwords=list(termos))
+
+
+@pytest.mark.parametrize("texto, logprob", [("e-mail.", -1.2), ("S3RDRISE", -1.23), ("Toothpaste", -1.81)])
+def test_fala_curta_com_confianca_baixa_e_descartada(texto, logprob):
+    """Medido no áudio da entrevista de 09/12: 13 linhas "e-mail." no canal da chamada, todas abaixo de -1."""
+    curta = np.zeros(int(1.5 * ao_vivo.SR), dtype=np.float32)
+    assert _av()._transcrever_fala(_ModeloDeFalas([_Seg(texto, logprob)]), curta) == ""
+
+
+def test_fala_curta_de_verdade_fica():
+    curta = np.zeros(int(1.5 * ao_vivo.SR), dtype=np.float32)
+    assert _av()._transcrever_fala(_ModeloDeFalas([_Seg("Tu fez", -0.42)]), curta) == "Tu fez"
+    assert _av()._transcrever_fala(_ModeloDeFalas([_Seg("Isso aí!", -0.68)]), curta) == "Isso aí!"
+
+
+def test_e_mail_sozinho_em_fala_curta_e_descartado_mesmo_com_confianca():
+    curta = np.zeros(int(1.0 * ao_vivo.SR), dtype=np.float32)
+    assert _av()._transcrever_fala(_ModeloDeFalas([_Seg("e-mails.", -0.5)]), curta) == ""
+    assert _av()._transcrever_fala(_ModeloDeFalas([_Seg("Me manda por e-mail.", -0.5)]), curta) == "Me manda por e-mail."
+
+
+def test_fala_comprida_nao_passa_pelo_corte_de_confianca():
+    longa = np.zeros(int(6 * ao_vivo.SR), dtype=np.float32)
+    m = _ModeloDeFalas([_Seg("qual que é o teu conhecimento em relação a fluxo de CI, CD?", -1.1)])
+    assert _av(["CDK"])._transcrever_fala(m, longa).startswith("qual que é o teu conhecimento")
+    assert m.kw["hotwords"] == "CDK" and m.kw["temperature"] == 0.0
+
+
+def test_trecho_repetitivo_continua_descartado():
+    longa = np.zeros(int(6 * ao_vivo.SR), dtype=np.float32)
+    assert _av()._transcrever_fala(_ModeloDeFalas([_Seg("10, 12, 12, 12, 13", -0.3, 2.9)]), longa) == ""

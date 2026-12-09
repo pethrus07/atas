@@ -98,7 +98,7 @@ atas/
 │   ├── wrangler.toml          conta FIXADA, D1, cron, ambiente homolog
 │   ├── package.json + test/   só para os testes (Miniflare); o deploy não tem build
 ├── claude/skills/ata/         a skill /ata (junction em ~/.claude/skills/ata)
-├── tests/                     pytest: 360 testes (8 lentos: fumaça, gravação, celular e atalho reais, e os 2 da separação com os modelos de verdade; -m lento)
+├── tests/                     pytest: 420 testes (8 lentos: fumaça, gravação, celular e atalho reais, e os 2 da separação com os modelos de verdade; -m lento)
 ├── atas-salvas/               FORA DO GIT — uma pasta por reunião (§8)
 ├── fala-analise/              FORA DO GIT — histórico e painel do Raio-X
 └── docs/                      este arquivo + BRIEFING-V2.md
@@ -1252,14 +1252,15 @@ Pedido do Pedro no dia da entrevista da Phenosync: "respostas mais rápidas para
 entrevista", num painel **ao lado do Meet**. O intervencionista (§22) não atende: 40 a 60 s da fala ao cartão,
 e a pergunta com "você" só dispara depois que ele começa a responder. O modo entrevista troca as três peças
 lentas. Código em `local/entrevista.py` e no modo "pausa" de `local/ao_vivo.py`; janela em
-`app.py::_ligar_entrevista/_evento_entrevista/_desligar_entrevista`; testes em `tests/test_entrevista.py` (92).
+`app.py::_ligar_entrevista/_evento_entrevista/_desligar_entrevista`; testes em `tests/test_entrevista.py` (152).
+Calibrado no mesmo dia com a primeira entrevista real (ver "Primeira entrevista real", abaixo).
 
 ```
 gravador escreve mic.pcm e loop.pcm a cada 100 ms
   → AoVivo(modo="pausa"): a cada 0,15 s olha o pendente de cada canal; Silero acha a fala; 0,55 s de
     silêncio fecha a fala → Whisper (turbo na chamada, small no microfone) → uma linha por fala
   → Entrevista (thread, 0,1 s): junta as falas num TURNO do entrevistador; espera ele calar 0,8 s;
-    portão sem IA (pergunta, pedido ou interrogativo no começo da frase)
+    portão sem IA (pergunta, pedido ou interrogativo no começo da oração; em monólogo, só o que é dito a ele)
   → ClaudeVivo: UM `claude -p --input-format stream-json` de pé a entrevista inteira, haiku, esforço low,
     sem ferramentas, dossiê no prompt de sistema; a resposta volta aos pedaços
   → Painel (Toplevel escuro, terço direito do monitor principal): resposta atual em cima, anteriores embaixo
@@ -1275,7 +1276,10 @@ dizer, mesmo sem cara de pergunta. Fechar o painel só minimiza.
 **Corte por pausa** (`ao_vivo.cortar_por_pausa`, função pura). Devolve quanto consumir do pendente, o trecho a
 transcrever e se a pessoa ainda fala. Fala sem pausa por mais de 12 s é cortada na maior brecha (ou seco).
 A transcrição da fala curta roda com `temperature=0` (sem a escada de temperaturas) e descarta trecho com
-taxa de compressão acima de 2,2: no ensaio o turbo devolveu "10, 12, 12, 12, 13…" para 2,5 s de ruído. O
+taxa de compressão acima de 2,2: no ensaio o turbo devolveu "10, 12, 12, 12, 13…" para 2,5 s de ruído. **Fala
+curta** (até 3 s, `FALA_CURTA_S`) com logprob médio abaixo de −1,0 (`LOGPROB_MIN`) também é descartada, e
+"e-mail." sozinho idem: na entrevista real o canal da chamada ganhou 13 linhas "e-mail." (estalo ou "uhum"
+que o modelo completou, puxado pelos termos do dossiê) e o microfone "S3RDRISE", "Toothpaste", "IAM". O
 modo "janela" (30 s) continua o padrão do ao vivo comum e do intervencionista.
 
 **O turno** (`Entrevista._turno`). As falas do outro lado desde a última resposta do Pedro, até 8 s de
@@ -1288,20 +1292,43 @@ chamado (só o atalho).
 bem?", "está me ouvindo?"); pedido ("me conta…", "fala um pouco sobre…", "já trabalhou com…"); ou frase que
 começa por interrogativo, porque o Whisper nem sempre põe o "?". Olha o **fim** do turno: explicação comprida
 da empresa que termina em pergunta passa. O Claude ainda pode devolver "—" (não era pergunta) e nada aparece.
+Desde a calibração de 09/12:
+- **Monólogo** (`monologo_s`, 20 s): turno do entrevistador mais comprido que isso é explicação, e só passa o
+  que é dito **a ele** (`dirigida`: segunda pessoa ou o nome). A pergunta retórica do meio da apresentação
+  ("e como o pessoal sabe se está acima de 95?") fica de fora; a mesma frase num turno curto passa.
+- Não contam como pergunta: "tá vendo essa barra aqui?" (mostrando a tela), "…, né, Vini?" (confirmação
+  pedida a um colega), "é longe de ti, né, cara?", "Hum?", frase com "?" de menos de 3 palavras.
+- Sem "?": a oração tem de **começar** pelo interrogativo. "Como", "quando", "onde" e "o que" só valem
+  com segunda pessoa na mesma oração ("como tu chegou até aqui"), porque na fala corrida são conjunção
+  ("como o nosso sistema funciona, ele tem…").
+- Pedidos no jeito de quem entrevistou: "tu já chegou a mexer com…", "se tu quiser começar…", "destaca aí
+  o que tu mais mexeu". Saíram "você sabe" e "você tem", que eram tique ("tu tem meu WhatsApp").
+
+**A mensagem e a tela.** Turno com mais de 60 palavras vai partido: "O entrevistador vinha dizendo" e, por
+último, "PERGUNTA AGORA" com o fim do turno (`turno["foco"]`). Antes a pergunta ia no fim de um bloco de 600
+caracteres e o modelo respondia ao bloco. Na saída, `limpar` tira a linha que não é fala dele
+(`nao_e_fala`): comentário sobre a pergunta ("Pergunta aberta: …", "o dossiê não diz"), instrução ("Diga:",
+"Pergunte", "Se perguntarem") e ele em terceira pessoa. Se não sobra linha, nada aparece; o texto cru fica
+no registro (`bruto`) para a próxima calibração.
 
 **O Claude vivo** (`ClaudeVivo`). Na abertura tenta cada conta de `config.contas_claude` com uma mensagem de
 teste e fica com a primeira que responde; faz um ensaio de pergunta para gastar a primeira resposta lenta
 (~4 s) antes de a entrevista começar. Erro de conta, processo que cai ou 25 s sem resposta fecham a sessão; a
 pergunta seguinte reabre, começando pela conta que já funcionou. Uma falha é tentada de novo uma vez.
 
-**O dossiê** (`local/entrevista/dossie.md`, **fora do git**; outro caminho em `entrevista.dossie`). Texto
-livre: a vaga, a empresa, os fatos do Pedro e o que ele NÃO fez. A linha `Termos: a, b, c` vira `hotwords`
+**O dossiê** (`local/entrevista/dossie.md`, **fora do git**; outro caminho em `entrevista.dossie`). São dois
+arquivos, lidos juntos: **`base.md`** (quem ele é: linha do tempo com datas exatas, todo cliente e projeto,
+o que NÃO fez e o que não tem registro; vale para toda vaga) e **`dossie.md`** (a vaga da vez: a empresa, o
+que disseram, as perguntas que ele faz). O base nasceu do erro da primeira entrevista: o dossiê foi escrito a
+partir do currículo e o painel negou o que ficou de fora ("IoT em produção, ainda não", com o app de IHM por
+Modbus publicado na Play). Por isso a regra 2 do prompt: o dossiê não é a vida inteira, só se escreve "ainda
+não" para o que ele NEGA, e nunca se contradiz o que o Pedro acabou de dizer. A linha `Termos: a, b, c` vira `hotwords`
 do Whisper. Regra 3 do CLAUDE.md do jeito que cabe aqui: experiência, cargo, data e número só do dossiê;
 pergunta técnica o modelo responde com o que sabe; o que o dossiê não diz (salário, disponibilidade) vira a
 estrutura da resposta, nunca um número. Sem dossiê o painel avisa e só responde o que for técnico.
 
 **Config** (`entrevista` no `config.json`, tudo opcional): `modelo` haiku · `esforco` low · `idioma` pt ·
-`ao_vivo_modelo` large-v3-turbo · `dossie` · `silencio_s` 0,8 · `min_palavras` 4 · `max_chamadas` 150 ·
+`ao_vivo_modelo` large-v3-turbo · `dossie` · `silencio_s` 0,8 · `monologo_s` 20 · `min_palavras` 4 · `max_chamadas` 150 ·
 `timeout_s` 25 · `atalho` ctrl+alt+r · `termos` [].
 
 **Medido em 09/12/2026.**
@@ -1318,9 +1345,33 @@ estrutura da resposta, nunca um número. Sem dossiê o painel avisa e só respon
 - **Janela de verdade** (gravador real, 24 s, pasta temporária, sem gerar ata): "Ouvindo" em ~7 s, painel de
   pé, atalho registrado, 34 termos, e tudo desligado no Parar.
 
+**Primeira entrevista real** (09/12/2026, 33 min, dois entrevistadores; `intervencoes.jsonl` da sessão).
+- **Como rodou** (prompt `entrevista-1`): 55 chamadas, 40 respostas na tela, 15 caladas, nenhum erro,
+  US$ 0,024. Do fim da pergunta ao 1º texto: **mediana 2,64 s**, p90 4,10 s (ensaio: 2,13 s). Os piores
+  (7 a 14 s) não são atraso de resposta: são chamadas feitas numa pausa no meio de um monólogo, com o
+  relógio contado da linha anterior.
+- **O que deu errado.** (1) A apresentação da empresa (6 min, cheia de pergunta retórica) rendeu 14 chamadas
+  e 10 respostas inúteis empilhadas no painel. (2) 16 das 40 respostas tinham linha que não era fala dele
+  (comentário, instrução, terceira pessoa); 6 eram só isso. (3) O painel **negou o que ele fez**: "IoT em
+  produção, ainda não" e "MQTT e protocolos de chão de fábrica: ainda não usei", porque o dossiê veio do
+  currículo e não tinha o app de IHM. (4) "Que tipo de máquina é?", sobre o cliente dele, ganhou a
+  descrição do equipamento da empresa. (5) 11 de 101 linhas com mais de 14 palavras.
+- **Depois da calibração, as mesmas 55 chamadas repetidas** (sem GPU: o texto de cada turno está no
+  registro): o portão deixa passar **33**; das 13 perguntas de verdade, **13 mantidas**; do ruído, 6 de 27.
+  Com o prompt `entrevista-2`, o `base.md` e o Claude de verdade nas que passam: 21 respostas na tela e 13
+  caladas, nenhuma linha cortada pelo filtro de saída, linha mediana de 11 palavras, 1º texto do Claude em
+  1,02 s de mediana. As respostas de IoT e protocolos passaram a citar o que ele fez.
+- **Fala curta inventada**, medido no áudio da sessão: das 13 linhas "e-mail." do canal da chamada, 13
+  descartadas; de 6 falas curtas de verdade ("Tu fez", "E que informação o pessoal busca?"), 6 mantidas.
+  No microfone, 9 de 13 linhas sem sentido descartadas.
+- **Não medido**: se ele leu o painel. Nas três perguntas em que a resposta do painel era melhor que a dele
+  (Docker e Kubernetes, pipeline de deploy com IA, perguntas para a empresa), ele não a usou.
+
 **Limites conhecidos.**
-- Primeira entrevista real em 09/12/2026, às 10:00 (Phenosync). Até a leitura do `intervencoes.jsonl` dela,
-  o que está medido é ensaio: voz sintética é mais limpa que chamada de verdade.
+- A calibração foi feita com UMA entrevista: o gabarito (13 perguntas, 27 ruídos) é leitura minha da
+  transcrição, e o portão pode estar ajustado demais ao jeito de falar daqueles dois entrevistadores.
+- O haiku ainda completa detalhe de ligação que o dossiê não tem (numa das repetições, "entrei por
+  indicação"). O que não pode ser dito vai escrito no `base.md` com todas as letras.
 - ~2 s é o piso deste desenho: 0,55 s de pausa + ~0,7 s de Whisper + ~0,9 s do Claude. Baixar a pausa corta
   a pergunta no meio da frase.
 - O painel abre no monitor principal e fica sempre por cima; quem compartilha a tela inteira mostra o painel.

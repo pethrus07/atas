@@ -32,9 +32,10 @@ import time
 import ata as _ata
 import intervencionista as _iv
 
-VERSAO_PROMPT = "entrevista-1"
+VERSAO_PROMPT = "entrevista-2"                         # 09/12: calibrado com a 1ª entrevista real (§23)
 BASE = pathlib.Path(__file__).parent
 DOSSIE_PADRAO = BASE / "entrevista" / "dossie.md"       # fora do git: é a vida profissional dele
+DOSSIE_BASE = "base.md"                                 # ao lado do dossiê: quem ele é, vale para toda vaga
 PADRAO = {
     "modelo": "haiku",           # medido em 09/12: 1º texto em ~1 s (sonnet: 2,3 a 4,5 s)
     "esforco": "low",            # sem ele o haiku pensa antes e o 1º texto vai para ~2,5 s
@@ -43,6 +44,7 @@ PADRAO = {
     "dossie": None,              # caminho do dossiê; None = local/entrevista/dossie.md
     "max_chamadas": 150,         # teto por entrevista (haiku é barato; o teto é só freio de defeito)
     "silencio_s": 0.8,           # o entrevistador calou há tanto: o turno acabou
+    "monologo_s": 20.0,          # turno dele mais comprido que isso é explicação: só passa pergunta feita AO Pedro
     "leitura_s": 0.1,            # de quanto em quanto tempo esta thread olha as falas novas
     "min_palavras": 4,           # turno menor que isso não é pergunta ("Legal.", "Uhum.")
     "timeout_s": 25,             # resposta que passa disso é cortada e a sessão do Claude é refeita
@@ -61,12 +63,20 @@ def config(cfg):
 # ── o dossiê e o prompt ─────────────────────────────────────────────────────
 def ler_dossie(cfg):
     """(texto, caminho). Sem arquivo, texto vazio: o painel avisa e as respostas saem só do que o
-    modelo sabe, sem nada da vida dele."""
+    modelo sabe, sem nada da vida dele. Se houver um `base.md` na mesma pasta, ele vem antes: é a vida
+    profissional inteira (todo cliente, todo projeto), que não muda de uma vaga para outra. Na entrevista
+    de 09/12 o dossiê foi escrito a partir do currículo e o painel negou o que ele tinha feito fora dele
+    ("IoT em produção, ainda não", com o app de IHM por Modbus publicado na Play)."""
     p = pathlib.Path(config(cfg).get("dossie") or DOSSIE_PADRAO).expanduser()
-    try:
-        return p.read_text(encoding="utf-8").strip(), p
-    except OSError:
-        return "", p
+    partes = []
+    for arq in (p.with_name(DOSSIE_BASE), p):
+        try:
+            t = arq.read_text(encoding="utf-8").strip()
+        except OSError:
+            t = ""
+        if t:
+            partes.append(t)
+    return "\n\n".join(partes), p
 
 
 def termos_do_dossie(texto, extra=()):
@@ -93,47 +103,81 @@ def sistema(meu, dossie):
         "",
         "FORMATO, sempre:",
         "- no máximo 3 linhas, cada uma começando com \"• \";",
-        "- CADA LINHA TEM NO MÁXIMO 12 PALAVRAS. Ele lê de relance, falando com outra pessoa: linha comprida "
-        "não serve. Corte artigo e conectivo, fique com o substantivo, o número e o nome da ferramenta;",
+        "- CADA LINHA TEM NO MÁXIMO 10 PALAVRAS, uma ideia só. Ele lê de relance, falando com outra pessoa: "
+        "linha comprida não serve. Corte artigo e conectivo, fique com o substantivo, o número e o nome da "
+        "ferramenta. Se passou de 10, corte a segunda metade;",
         "- a primeira linha é a resposta direta; as outras são a prova (projeto, número, ferramenta) ou o "
         "complemento;",
-        "- escreva o que ELE DIZ, em primeira pessoa (\"Lambda em produção ainda não usei\"), nunca instrução "
-        "para ele (\"não afirme\", \"diga que\");",
+        "- TODA linha é uma frase que ELE DIZ, em primeira pessoa (\"Lambda em produção ainda não usei\"). "
+        f"Nunca instrução para ele (\"diga\", \"pergunte\", \"ligue\", \"se perguntarem\", \"não afirme\"), "
+        f"nunca ele em terceira pessoa (\"{meu} tem 20 anos\"), nunca a palavra \"dossiê\", nunca comentário "
+        "sobre a pergunta (\"pergunta aberta\", \"pergunta pessoal\");",
+        "- quando o entrevistador abre para as perguntas dele, cada linha é uma pergunta pronta para ele "
+        "fazer (\"O que roda em Lambda e o que roda em EC2 hoje?\");",
         "- tópicos para ele falar com as palavras dele, não um texto para ler; sem introdução, sem "
         "negrito, sem aspas, sem travessão;",
         "- no idioma da pergunta.",
         "Exemplo de tamanho certo:",
-        "• Lambda em produção ainda não; serverless no ar com Cloudflare Workers",
-        "• Mesmo modelo: função por evento, banco gerenciado, objetos no R2",
-        "• CDK Getting Started feito em dezembro; prova CLF-C02 em fevereiro",
+        "• Lambda em produção ainda não; serverless no ar na Cloudflare",
+        "• Mesmo modelo: função por evento, banco gerenciado, objetos",
+        "• 15 cursos AWS feitos; prova CLF-C02 em fevereiro",
+        "",
+        "A MENSAGEM traz a transcrição desde a última vez (inclusive o que ele mesmo falou), às vezes o que o "
+        "entrevistador \"vinha dizendo\", e por último a PERGUNTA AGORA. Responda à PERGUNTA AGORA; o resto é "
+        "contexto.",
         "",
         "REGRAS:",
         "1. Experiência, projeto, cargo, data e número: SÓ o que está no DOSSIÊ. Nunca invente nem aumente. "
-        "Se ele não fez aquilo, a primeira linha diz o mais próximo que ele fez de verdade e a segunda, "
-        "como isso cobre a lacuna. Nunca escreva que ele já usou em produção o que o dossiê não diz.",
-        "2. Pergunta técnica ou conceitual (o que é, diferença entre, como funciona, como você faria): "
+        "Se o dossiê diz que ele não fez aquilo, a primeira linha diz o mais próximo que ele fez de verdade e "
+        "a segunda, como isso cobre a lacuna. Nunca escreva que ele já usou em produção o que o dossiê não diz.",
+        "2. O dossiê não é a vida inteira dele. Só escreva \"ainda não usei\" ou \"não fiz\" para o que o "
+        "dossiê NEGA com todas as letras. Assunto que o dossiê não cita: não afirme e não negue; dê a parte "
+        "técnica certa (regra 3) ou —. E nunca contradiga o que ele acabou de dizer na transcrição: se ele "
+        "contou algo que o dossiê não tem, quem está incompleto é o dossiê.",
+        "3. Pergunta técnica ou conceitual (o que é, diferença entre, como funciona, como você faria): "
         "responda certo e direto com o seu conhecimento, e ligue a um projeto do dossiê quando houver.",
-        "3. Pergunta pessoal ou de opinião (salário, disponibilidade, por que a vaga, ponto fraco): use o "
+        "4. Pergunta pessoal ou de opinião (salário, disponibilidade, por que a vaga, ponto fraco): use o "
         "que o dossiê disser. Se ele não disser, dê a ESTRUTURA da resposta em vez de inventar o "
         "conteúdo.",
-        "4. Se o trecho não é pergunta nem pedido para ele (conversa, explicação da empresa, cumprimento "
-        "como \"tudo bem?\", teste de som como \"está me ouvindo?\"), responda só: —",
-        "5. Se a pergunta veio cortada e depois continuou, responda de novo, à pergunta completa.",
+        "5. Pergunta curta de continuação (\"e que tipo de máquina é?\", \"qual o objetivo dessa aplicação?\", "
+        "\"e quem acessa?\") é sobre o que ELE acabou de falar, não sobre a empresa do entrevistador. Se a "
+        "resposta é um detalhe que só ele sabe e o dossiê não tem, responda só: — (não chute com conhecimento "
+        "geral). O mesmo para pergunta sobre a vida dele fora do trabalho (\"já viu uma estufa?\", \"conhece "
+        "a região?\"): só ele sabe, responda só: —",
+        "6. Responda só: — quando o trecho não é pergunta nem pedido PARA ELE: o entrevistador explicando a "
+        "empresa, o produto ou a arquitetura deles (mesmo com pergunta no meio, que ele mesmo responde: \"e "
+        "como o pessoal sabe? tem que contar\", \"como funciona a nossa estrutura? a gente tem…\"), comentário "
+        "de quem está encerrando (\"deu para entender bem o que você já lidou\"), pergunta feita a um colega (\"né, Vini?\"), conversa de chegada (cidade, viagem, "
+        "tempo), cumprimento (\"tudo bem?\"), teste de som (\"está me ouvindo?\"), \"está vendo aqui?\", "
+        "fechamento (\"do meu lado está tranquilo\", \"a gente volta a conversar\"). Nesses casos a resposta "
+        "inteira é o travessão, sozinho: não explique por que não respondeu.",
+        "7. Se a pergunta veio cortada e depois continuou, responda de novo, à pergunta completa.",
         "",
         "DOSSIÊ:",
         dossie or "(sem dossiê: responda só o que for técnico; para experiência, dê a estrutura da resposta)",
     ])
 
 
+_TURNO_LONGO = 60                # palavras: acima disso a pergunta vai separada do que veio antes dela
+
+
 def mensagem(contexto, turno, meu, forcar=False):
-    """O que vai para a sessão a cada pergunta: as falas que ela ainda não viu e o turno do entrevistador."""
+    """O que vai para a sessão a cada pergunta: as falas que ela ainda não viu e o turno do entrevistador.
+    Turno comprido vai partido em dois: o que ele vinha dizendo e o FIM (`turno["foco"]`), que é a
+    pergunta. Em 09/12 a pergunta ia no fim de um bloco de 600 caracteres e o modelo respondia ao bloco
+    ("que tipo de máquina é?" ganhou a descrição do equipamento da empresa)."""
     def quem(f):
         return meu if _iv._e_voce(f["rotulo"]) else "Entrevistador"
     partes = []
     if contexto:
         partes += ["Transcrição desde a última mensagem:",
                    *[f"[{_ata.fmt_t(f['t'])}] {quem(f)}: {f['texto']}" for f in contexto], ""]
-    partes.append(f"PERGUNTA AGORA [{_ata.fmt_t(turno['t'])}], Entrevistador: {turno['texto']}")
+    texto, foco = turno["texto"], str(turno.get("foco") or "").strip()
+    if foco and foco != texto.strip() and texto.rstrip().endswith(foco) and _palavras(texto) > _TURNO_LONGO:
+        partes += [f"O entrevistador vinha dizendo [{_ata.fmt_t(turno['t'])}]: {texto.rstrip()[:-len(foco)].strip()}", ""]
+        partes.append(f"PERGUNTA AGORA, Entrevistador: {foco}")
+    else:
+        partes.append(f"PERGUNTA AGORA [{_ata.fmt_t(turno['t'])}], Entrevistador: {texto}")
     if forcar:
         partes.append(f"({meu} pediu ajuda com isso agora: responda mesmo que não pareça pergunta; não devolva —.)")
     return "\n".join(partes)
@@ -144,11 +188,19 @@ _PEDIDO = {
     "pt": re.compile(
         r"\b(?:me (?:conta|conte|fala|fale|diz|diga|explica|explique|descreve)|(?:conta|conte|fala|fale|falar)"
         r" (?:um pouco|um pouquinho|mais|sobre|pra|para)|pode(?:ria)? (?:me )?(?:falar|contar|explicar|dizer|descrever"
-        r"|comentar|apresentar)|consegue (?:me )?(?:falar|contar|explicar|dizer)|que(?:ria|ro) (?:saber|entender|ouvir"
+        r"|comentar|apresentar)|consegue me (?:falar|contar|explicar|dizer)"
+        r"|(?:voce|tu) consegue (?:falar|contar|explicar|dizer)|que(?:ria|ro) (?:saber|entender|ouvir"
         r"|que voce)|gostaria (?:de saber|de entender|de ouvir|que voce)|explica|explique|descreve|descreva|comenta"
         r"|comente|se apresent\w*|apresent[ae] (?:voce|se)|ja (?:trabalhou|usou|utilizou|teve|mexeu|fez|atuou|lidou)"
-        r"|tem experiencia|voce (?:conhece|sabe|tem|usa|usou|trabalha|trabalhou|faria|lidaria|resolveria)"
-        r"|diferenca entre|alguma (?:duvida|pergunta)|quer perguntar|fica a vontade)\b"),
+        r"|tem experiencia|(?:voce|tu) (?:conhece|usa|usou|trabalha|trabalhou|faria|lidaria|resolveria"
+        r"|mexeu|mexe)|diferenca entre|alguma (?:duvida|pergunta)|quer perguntar|fica a vontade"
+        # o jeito de perguntar da entrevista de 09/12 (entrevistador do Sul): "tu já chegou a mexer com…",
+        # "se tu quiser começar…", "como tu chegou até aqui", "destaca aí o que tu mais mexeu"
+        r"|chegou a (?:trabalhar|mexer|usar|utilizar|lidar|fazer|desenvolver|treinar|estudar|ter|ler|ver|olhar)"
+        r"|se (?:voce|tu) quiser (?:comecar|falar|contar|apresentar|se apresentar)|(?:pode|quer) comecar"
+        r"|destaca|destaque ai|como (?:voce|tu) chegou"
+        r"|o que (?:que )?(?:voce|tu) (?:ja |mais )?(?:mexeu|usou|conhece|fez|trabalhou|teve|chegou|foca|busca)"
+        r"|principais (?:desafios|responsabilidades))\b"),
     "en": re.compile(
         r"\b(?:tell me|walk me|talk about|describe|explain|could you|can you|would you|have you|do you|did you"
         r"|are you|what is|what's|what are|how do|how did|how would|why did|why do|difference between"
@@ -161,32 +213,80 @@ _PEDIDO = {
 _CUMPRIMENTO = re.compile(
     r"\b(?:tudo bem|tudo bom|tudo certo|tudo joia|como vai|como voce esta|como esta|bom dia|boa tarde|boa noite"
     r"|me ouv\w+|(?:esta|ta|estao|consegue|conseguem) me (?:ouvindo|ouvir|vendo|ver|escutando|escutar)"
+    r"|(?:esta|ta|tas|estao) (?:ouvindo|escutando)(?: bem)?|escutando bem"
     r"|da pra (?:ouvir|ver)|ouvindo bem|how are you|can you hear me)\b")
 
 
-def parece_pergunta(texto, idioma="pt", nomes=()):
+# a pergunta é PARA ELE: tem segunda pessoa (ou o nome dele, conferido à parte)
+_DIRIGIDA = re.compile(r"\b(?:voce|voces|vc|ce|tu|te|ti|contigo|teu|tua|teus|tuas|seu|sua|seus|suas|you|your)\b")
+# "tá vendo essa barra aqui?", "consegue ver?": o entrevistador mostrando a tela, não perguntando
+_OLHA = re.compile(r"\b(?:ta|tas|esta|estao|consegue|conseguem|da pra|deu pra) (?:vendo|ver|enxergando|enxergar)\b")
+# "…, né, Vini?": a confirmação é pedida a um colega (nome que não é o dele depois da tag)
+_PARA_OUTRO = re.compile(r"\b(?:n[eé]|hein|viu|sabe|t[aá]|certo)[, ]+([A-ZÀ-Ý][a-zà-ÿ]{2,})\s*\?\s*$")
+_VOCATIVO_SOLTO = re.compile(r"(?: (?:cara|velho|mano|meu|rapaz|bicho|irmao|gente|pessoal))+$")
+_CONECTIVO = {"e", "mas", "entao", "agora", "ai", "ta", "bom", "beleza", "certo", "ok", "show", "legal", "tipo",
+              "assim", "ne", "nao", "ah", "so"}
+# sem "?": só o que abre a oração. "como", "quando", "onde" e "o que" sozinhos são conjunção e pronome
+# na fala corrida ("como o nosso sistema funciona, ele tem…", "o que a gente faz é…") e por isso só valem
+# com segunda pessoa na mesma oração
+_INTERROGATIVO = re.compile(r"(?:como|qual|quais|por que|porque voce|o que|que tipo|quando|quanto|quantos|quantas|onde"
+                            r"|what|how|why|which|when|where)\b")
+_INTERROGATIVO_FORTE = re.compile(r"(?:qual|quais|por que|quem|que tipo|quantos|quantas|como (?:funciona|e que|seria|faz)"
+                                  r"|what|why|which|who|how (?:do|does|would|did))\b")
+
+
+def dirigida(frase, nomes=()):
+    """A frase fala COM ele: tem o nome dele ou segunda pessoa ("tu", "você", "teu", "seu")."""
+    n = _ata.norm(frase)
+    return bool(_DIRIGIDA.search(n)) or any(
+        re.search(r"\b" + re.escape(_ata.norm(x)) + r"\b", n) for x in nomes if _ata.norm(x))
+
+
+def parece_pergunta(texto, idioma="pt", nomes=(), so_dirigida=False):
     """True se o trecho tem uma pergunta de verdade (frase com "?" que não é tique de confirmação nem
-    cumprimento) ou um pedido ("me conta…", "fala um pouco sobre…", "já trabalhou com…"). Sem IA: é o
-    portão do custo e do ruído; o que escapar o Ctrl+Alt+R cobre."""
-    def so_cumprimento(p):                       # "Tudo bem, qual banco você prefere?" não é só cumprimento
-        n = _ata.norm(p)
-        return bool(_CUMPRIMENTO.search(n)) and _palavras(_CUMPRIMENTO.sub(" ", n)) <= 3
-    if any(not so_cumprimento(p) for p in _iv.perguntas_de_verdade(texto, nomes)):
+    cumprimento) ou um pedido ("me conta…", "fala um pouco sobre…", "já chegou a mexer com…"). Sem IA: é
+    o portão do custo e do ruído; o que escapar o Ctrl+Alt+R cobre.
+
+    `so_dirigida` é o modo do MONÓLOGO: o entrevistador está explicando a empresa há um tempo e só passa
+    o que é dito a ele (segunda pessoa ou o nome). Na entrevista de 09/12 a apresentação do produto, cheia
+    de pergunta retórica ("e como o pessoal sabe se está acima de 95?"), rendeu 14 chamadas em 6 minutos e
+    10 respostas inúteis no painel."""
+    texto = str(texto or "")
+
+    def serve(p):                                # p é uma frase terminada em "?"
+        n = _VOCATIVO_SOLTO.sub("", _ata.norm(p))
+        if _palavras(n) < 3 or _iv._TAG_FINAL.search(n):    # "Hum?", "é longe de ti, né, cara?"
+            return False
+        if re.search(r" (?:hum|hein|ahn|han|ue|opa)$", n):  # "Ah não, show de bola. Hum?" sem o ponto
+            return False
+        if _CUMPRIMENTO.search(n) and _palavras(_CUMPRIMENTO.sub(" ", n)) <= 3:
+            return False                         # "Tudo bem, qual banco você prefere?" não é só cumprimento
+        if _OLHA.search(n) and _palavras(n) <= 10:
+            return False
+        m = _PARA_OUTRO.search(p.strip())
+        if m and _ata.norm(m.group(1)) not in {_ata.norm(x) for x in nomes}:
+            return False
+        return dirigida(p, nomes) if so_dirigida else True
+    if any(serve(p) for p in _iv.perguntas_de_verdade(texto, nomes)):
         return True
     padrao = _PEDIDO.get((idioma or "pt")[:2]) or _PEDIDO["pt"]
-    if padrao.search(_ata.norm(texto)):
+    if padrao.search(_ata.norm(texto)) and (not so_dirigida or dirigida(texto, nomes)):
         return True
-    # o Whisper nem sempre põe o "?": frase que COMEÇA por interrogativo também é pergunta ("Por que
-    # você quer essa vaga", "E sobre testes, como você garante a qualidade")
-    for frase in re.split(r"[.!?]+", str(texto or "")):
-        n = _ata.norm(frase)
-        if _palavras(n) >= 4 and _INTERROGATIVO.search(" ".join(n.split()[:6])):
-            return True
+    # o Whisper nem sempre põe o "?": oração que COMEÇA por interrogativo também é pergunta ("Por que você
+    # quer essa vaga", "E sobre testes, como você garante a qualidade")
+    for frase in re.split(r"[.!?]+", texto):
+        for i, oracao in enumerate(re.split(r"[,;:]", frase)):
+            pal = _ata.norm(oracao).split()
+            while pal and pal[0] in _CONECTIVO:
+                pal.pop(0)
+            if len(pal) < 4:
+                continue
+            inicio = " ".join(pal[:3])
+            if _INTERROGATIVO.match(inicio) and dirigida(oracao, nomes):
+                return True
+            if i == 0 and not so_dirigida and _INTERROGATIVO_FORTE.match(inicio):
+                return True
     return False
-
-
-_INTERROGATIVO = re.compile(r"\b(?:como|qual|quais|por que|porque voce|o que|que tipo|quando|quanto|quantos|quantas|onde"
-                            r"|quem|what|how|why|which|when|where|who)\b")
 
 
 def e_vazio(texto):
@@ -199,15 +299,41 @@ def _palavras(texto):
     return len(str(texto or "").split())
 
 
-def limpar(texto):
+# linhas que não são fala dele e por isso não vão para a tela (todas saíram no painel em 09/12):
+# comentário sobre a pergunta ("Não é pergunta para mim", "Pergunta aberta: me apresentar", "o dossiê não
+# diz") e instrução ("Diga: é uma empresa…", "Pergunte o que roda em Lambda", "Se perguntarem: …")
+_META = re.compile(
+    r"^(?:nao e (?:uma )?pergunta|sem pergunta|nada (?:para|a) responder|pergunta(?: (?:aberta|pessoal|retorica|sobre"
+    r"|para|de \w+))?\b|conversa de|cumprimento|comentario d|explicacao d|apresentacao da empresa)"
+    r"|\bdossie\b|\bso ele responde\b|\bnada (?:para|a) responder\b|\bnao e pergunta\b")
+_INSTRUCAO = re.compile(
+    r"^(?:diga|pergunte|ligue|responda|fale|cite|mencione|evite|lembre|use|conte)\b"
+    r"|^nao (?:diga|afirme|cite|fale|invente)\b|\bse (?:ele |ela |eles )?perguntar(?:em)?\b|\bnao (?:diga|afirme)\b")
+
+
+def nao_e_fala(linha, meu=None):
+    """A linha comenta a pergunta, dá ordem a ele ou fala dele em terceira pessoa, em vez de ser a fala."""
+    n = _ata.norm(linha)
+    if _META.search(n) or _INSTRUCAO.search(n):
+        return True
+    m = _ata.norm(meu or "")
+    return bool(m) and bool(re.search(r"(?:^|\b)" + re.escape(m) + r" (?:tem|e|fez|faz|usa|usou|nao|ja|trabalh\w+)\b", n))
+
+
+def _topicos(texto):
+    return ["• " + ln for ln in (x.strip().lstrip("•*-–— ").strip() for x in str(texto or "").splitlines()) if ln]
+
+
+def limpar_cru(texto):
+    """Só a forma: até 3 tópicos, cada um numa linha com "• "."""
+    return "\n".join(_topicos(texto)[:3])
+
+
+def limpar(texto, meu=None):
     """A resposta como vai para a tela: até 3 tópicos, cada um numa linha com "• ". "—" (não era
-    pergunta) vira texto vazio."""
-    linhas = []
-    for ln in str(texto or "").splitlines():
-        ln = ln.strip().lstrip("•*-–— ").strip()
-        if ln:
-            linhas.append("• " + ln)
-    return "\n".join(linhas[:3])
+    pergunta) vira texto vazio; linha que não é fala dele (`nao_e_fala`) sai, e se não sobrar nenhuma a
+    resposta toda vira vazio."""
+    return "\n".join([ln for ln in _topicos(texto) if not nao_e_fala(ln[2:], meu)][:3])
 
 
 # ── o Claude em sessão viva ─────────────────────────────────────────────────
@@ -494,11 +620,18 @@ class Entrevista(threading.Thread):
             if self.av.falando.get("loop") or self.av.silencio_s("loop") < float(self.c["silencio_s"]):
                 return None                              # ele ainda está falando
             # o portão olha o FIM do turno: explicação comprida que termina em pergunta passa; explicação
-            # que só tem "como a gente trabalha" no meio, não
+            # que só tem "como a gente trabalha" no meio, não. E turno comprido (ele está explicando a
+            # empresa) só passa pergunta feita ao Pedro: a retórica do meio da apresentação fica de fora
             fim = novo if ja else " ".join(x["texto"] for x in turno["linhas"][-2:])
+            monologo = turno["fim"] - turno["t"] > float(self.c["monologo_s"])
             if _palavras(turno["texto"]) < int(self.c["min_palavras"]) or not parece_pergunta(
-                    fim, self.c.get("idioma"), self.nomes):
+                    fim, self.c.get("idioma"), self.nomes, so_dirigida=monologo):
                 return None
+        # o que vai como PERGUNTA AGORA: o fim do turno (3 falas, ou tudo o que é novo se for mais que isso)
+        foco = " ".join(x["texto"] for x in turno["linhas"][-3:])
+        if ja and turno["texto"].startswith(ja["texto"]) and len(turno["texto"]) - len(ja["texto"]) > len(foco):
+            foco = turno["texto"][len(ja["texto"]):].strip()
+        turno["foco"] = foco
         if self.chamadas >= int(self.c["max_chamadas"]):
             self._estado(f"Teto de {self.c['max_chamadas']} respostas nesta entrevista", erro=True)
             return None
@@ -524,7 +657,8 @@ class Entrevista(threading.Thread):
             t0 = time.time()
             r = self.claude.perguntar(mensagem(contexto, turno, self.meu, forcar),
                                       parcial=lambda txt: self._evento(
-                                          {"tipo": "parcial", **base, "texto": "" if e_vazio(txt) else limpar(txt)}),
+                                          {"tipo": "parcial", **base,
+                                           "texto": "" if e_vazio(txt) else limpar(txt, self.meu)}),
                                       timeout=float(self.c["timeout_s"]))
         except Exception as e:
             item.update({"erro": f"{type(e).__name__}: {e}"[:300], "mostrado": False})
@@ -543,7 +677,9 @@ class Entrevista(threading.Thread):
         for f in self.falas:
             if f["t"] <= turno["fim"]:
                 f["enviada"] = True
-        texto = "" if e_vazio(r["texto"]) else limpar(r["texto"])
+        texto = "" if e_vazio(r["texto"]) else limpar(r["texto"], self.meu)
+        if not e_vazio(r["texto"]) and texto != limpar_cru(r["texto"]):
+            item["bruto"] = r["texto"][:600]             # linha cortada por não ser fala dele: fica para calibrar
         atraso = None
         if turno.get("fim_em"):
             atraso = round(t0 + r["primeiro_s"] - turno["fim_em"], 2)     # do fim da pergunta ao 1º texto

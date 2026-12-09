@@ -17,6 +17,7 @@ Custo: só roda na GPU. Na CPU a transcrição disputaria processador com a pró
 chamada, então sem GPU fica desligado e a tela diz por quê. Nada disso substitui a
 transcrição final, que é feita de novo, inteira, com o modelo grande e diarização.
 """
+import re
 import threading
 import time
 
@@ -45,6 +46,9 @@ def gpu_disponivel():
 PAUSA_S = 0.55          # silêncio que fecha uma fala
 FALA_MAX_S = 12.0       # fala sem pausa: corta na maior brecha (ou seco, se não houver)
 PASSO_S = 0.15          # de quanto em quanto tempo os canais são olhados
+FALA_CURTA_S = 3.0      # até aqui a fala é "curta": vale o corte por confiança abaixo
+LOGPROB_MIN = -1.0      # fala curta com logprob médio abaixo disso é ruído que o modelo completou
+_INVENTADO = {"e mail", "e mails", "legendas pela comunidade amara org", "obrigado por assistir"}
 _BORDA = int(0.15 * SR)  # folga antes e depois da fala, para não comer o começo da palavra
 
 
@@ -195,8 +199,23 @@ class AoVivo(threading.Thread):
         kw = {"hotwords": ", ".join(self.hotwords)} if self.hotwords else {}
         segs, _ = modelo.transcribe(x, language=self.idioma, vad_filter=True, beam_size=1, temperature=0.0,
                                     condition_on_previous_text=False, **kw)
-        return " ".join(sg.text.strip() for sg in segs
-                        if sg.text.strip() and (getattr(sg, "compression_ratio", 0) or 0) <= 2.2)
+        # fala curta com confiança baixa é estalo ou "uhum" que o modelo completou com uma palavra: na
+        # entrevista de 09/12 o canal da chamada ganhou 14 linhas "e-mail." e o microfone "S3RDRISE",
+        # "Toothpaste", "IAM". Medido nos mesmos trechos: os inventados ficam entre -1,06 e -1,81 de
+        # logprob médio e a fala curta de verdade ("Tu fez", "de runtime de", "Isso aí") entre -0,42 e -0,68
+        curta = len(x) <= FALA_CURTA_S * SR
+        partes = []
+        for sg in segs:
+            t = sg.text.strip()
+            if not t or (getattr(sg, "compression_ratio", 0) or 0) > 2.2:
+                continue
+            if curta and (getattr(sg, "avg_logprob", 0) or 0) < LOGPROB_MIN:
+                continue
+            partes.append(t)
+        texto = " ".join(partes)
+        if curta and re.sub(r"[^a-z]+", " ", texto.lower()).strip() in _INVENTADO:
+            return ""
+        return texto
 
     def _ciclo_pausa(self, final=False):
         import ata as _ata

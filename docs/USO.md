@@ -112,8 +112,10 @@ reunião (gatilho, trecho, resposta, fonte, custo), e o `/ata` confere. Detalhe:
 Para entrevista de emprego o intervencionista é lento (40 a 60 s). O modo entrevista responde em cerca de
 **2 s depois que o entrevistador termina a pergunta**.
 
-1. **Antes**: o dossiê da entrevista em `local/entrevista/dossie.md` (a vaga, a empresa, os seus fatos e o
-   que você NÃO fez). Peça ao Claude: "prepara o dossiê da entrevista com a empresa X". Fica fora do git.
+1. **Antes**: dois arquivos em `local/entrevista/`, fora do git. O **`base.md`** é você (datas exatas, todo
+   cliente e projeto, o que NÃO fez) e vale para toda vaga: só confira se continua verdade. O **`dossie.md`**
+   é a vaga da vez. Peça ao Claude: "prepara o dossiê da entrevista com a empresa X". Leia os dois na
+   véspera: o painel repete o que está neles, e o entrevistador confere datas com o currículo na mão.
 2. Em **Mais opções**, marque **Entrevista (respostas num painel ao lado do Meet)** e clique em **Gravar**
    uns 3 minutos antes. O painel escuro abre no terço direito do monitor principal; espere a linha de cima
    dizer **Ouvindo** (uns 7 s). Encaixe o Meet à esquerda.
@@ -123,8 +125,10 @@ Para entrevista de emprego o intervencionista é lento (40 a 60 s). O modo entre
 No painel: em cima, a resposta atual, em até 3 tópicos curtos e em primeira pessoa; acima dela, o fim da
 pergunta que ele ouviu (confira se entendeu); embaixo, as anteriores; no rodapé, a última fala do outro lado.
 Experiência, número e cargo só saem do dossiê: ele nunca diz que você fez o que o dossiê não diz. O que o
-dossiê não tem (salário, disponibilidade) vira a estrutura da resposta, sem número. Cumprimento e conversa
-não ganham resposta. Tudo fica em `intervencoes.jsonl`, com o atraso de cada resposta. Quem compartilha a
+dossiê não tem (salário, disponibilidade) vira a estrutura da resposta, sem número. Cumprimento, conversa de
+chegada e a apresentação da empresa não ganham resposta: enquanto o entrevistador explica o produto, o
+painel só reage ao que ele pergunta a você. Quando ele abre para as suas perguntas, o painel mostra três
+perguntas prontas. Tudo fica em `intervencoes.jsonl`, com o atraso de cada resposta. Quem compartilha a
 tela inteira mostra o painel. Detalhe: [ARQUITETURA §23](ARQUITETURA.md).
 
 ## Reunião presencial (gravada no celular)
