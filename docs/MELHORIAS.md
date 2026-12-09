@@ -455,3 +455,39 @@ O que NÃO está provado, com todas as letras:
 Lição: a suspeita era o agrupamento ("é o botão sensível", dizia a arquitetura), e o trabalho teria
 ido em trocar agrupador. O que achou a causa foi medir o teto primeiro (2,7%: a segmentação presta) e
 depois medir a peça seguinte sozinha, em trechos limpos (28% de erro: o vetor não presta).
+
+## 25. Modo entrevista (09/12/2026) · ✅ medido em ensaio · ⏳ primeira entrevista real no mesmo dia, às 10:00
+
+**Pedido.** Na manhã da entrevista da Phenosync: "o intervencionista deve estar impecável e super rápido",
+"respostas mais rápidas para responder as perguntas da entrevista", num painel ao lado do Meet.
+
+**O que a revisão achou antes de mexer** (lendo os `intervencoes.jsonl` de verdade, não a descrição):
+- O intervencionista já tinha rodado em 10 reuniões, e a arquitetura dizia "não usado numa reunião real".
+- Nas 3 últimas reuniões (04/12 e as duas de 08/12), **34 chamadas, 34 erros, nenhum cartão**: limite da
+  conta e login vencido, com a segunda conta livre. A troca de conta só existia no `claude -p` da ata.
+- O projeto "Ágora" disparava com a palavra "agora": mais de 30 chamadas gastas, o gatilho mais frequente.
+- O desenho não serve para entrevista: até 30 s de janela do ao vivo, 4 a 13 s de um `claude -p` novo com
+  leitura de arquivo, e a pergunta com "você" só dispara depois que ele começa a responder.
+
+**O que foi feito** (detalhe em `ARQUITETURA.md` §23):
+- `ao_vivo.py` ganhou o modo **pausa**: a fala vira texto ~1 s depois que a pessoa para.
+- `entrevista.py`: turno do entrevistador fechado por silêncio, portão sem IA, **Claude em sessão viva**
+  (haiku, esforço low, dossiê no prompt), painel escrito enquanto a resposta chega, Ctrl+Alt+R.
+- Dossiê da Phenosync em `local/entrevista/dossie.md` (fora do git): currículo enviado, site e AWS ligada
+  ao que ele já fez, com o que ele NÃO fez escrito com todas as letras.
+- No intervencionista: troca de conta e "Ágora" fora do gatilho com "agora".
+
+**Medido.** Do fim da pergunta ao primeiro texto no painel: **2,13 s de mediana, 2,26 s no pior** (7 falas de
+voz sintética, Claude e painel de verdade). Antes: 40 a 60 s. Custo de 7 respostas: US$ 0,005.
+
+**Como foi conferido.** Um fork escreveu 92 testes de unidade em paralelo, sem ver o ensaio, e achou 4
+defeitos antes do uso: pergunta transcrita sem "?" não disparava; "—." ia para o painel como resposta;
+falha na pergunta que cresceu não era refeita; "Tudo bem, qual banco você prefere?" caía como cumprimento.
+Os quatro consertados no mesmo dia. Suíte: 352 rápidos + 8 lentos.
+
+**Falta.** Ler o `intervencoes.jsonl` da entrevista de verdade (atraso real, perguntas perdidas, respostas
+que atrapalharam) e calibrar pausa, silêncio e portão com ele. Um comando que monte o dossiê sozinho a
+partir de `hermes/curriculos/base/fatos.json` e da vaga.
+
+Lição: a descrição dizia "pronto, falta a primeira reunião real"; o registro dizia "usado dez vezes e mudo
+nas três últimas". Antes de melhorar, ler o que a ferramenta gravou.

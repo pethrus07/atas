@@ -27,7 +27,7 @@ desligada desde 22/10/2026 (decisão do Pedro).
    estruturar.py   claude -p -> ata.json auditada (ata.py)
    render.py       ata.md · ata.html · PDF · entregavel.pdf
    analise_fala.py Raio-X da fala (interno) -> Sinapse sem títulos
-   ao_vivo.py      transcrição ao vivo (ao-vivo.md) e intervencionista
+   ao_vivo.py      transcrição ao vivo (ao-vivo.md), intervencionista e modo entrevista
 
 [Cloudflare] worker/ (Worker + D1): vazio e sem uso desde 22/10/2026.
              upload.py e o código de publicação continuam no repo, desligados por decisão.
@@ -107,6 +107,25 @@ A resposta chega num **cartão no canto inferior direito**, por cima de tudo, **
 chamada e sem som; some em 25 s ou com um clique. Teto: **20 chamadas por reunião**, uma por vez, no
 mínimo **45 s** entre elas (`intervencionista` no config). Tudo fica em `intervencoes.jsonl` na pasta da
 reunião (gatilho, trecho, resposta, fonte, custo), e o `/ata` confere. Detalhe: [ARQUITETURA §22](ARQUITETURA.md).
+
+## Entrevista (respostas num painel ao lado do Meet)
+Para entrevista de emprego o intervencionista é lento (40 a 60 s). O modo entrevista responde em cerca de
+**2 s depois que o entrevistador termina a pergunta**.
+
+1. **Antes**: o dossiê da entrevista em `local/entrevista/dossie.md` (a vaga, a empresa, os seus fatos e o
+   que você NÃO fez). Peça ao Claude: "prepara o dossiê da entrevista com a empresa X". Fica fora do git.
+2. Em **Mais opções**, marque **Entrevista (respostas num painel ao lado do Meet)** e clique em **Gravar**
+   uns 3 minutos antes. O painel escuro abre no terço direito do monitor principal; espere a linha de cima
+   dizer **Ouvindo** (uns 7 s). Encaixe o Meet à esquerda.
+3. O som do Meet precisa sair pelo **alto-falante ou fone padrão**: é dele que o Ágora ouve a chamada.
+4. **Ctrl+Alt+R** responde na hora ao que o entrevistador acabou de dizer, quando o painel não reagiu.
+
+No painel: em cima, a resposta atual, em até 3 tópicos curtos e em primeira pessoa; acima dela, o fim da
+pergunta que ele ouviu (confira se entendeu); embaixo, as anteriores; no rodapé, a última fala do outro lado.
+Experiência, número e cargo só saem do dossiê: ele nunca diz que você fez o que o dossiê não diz. O que o
+dossiê não tem (salário, disponibilidade) vira a estrutura da resposta, sem número. Cumprimento e conversa
+não ganham resposta. Tudo fica em `intervencoes.jsonl`, com o atraso de cada resposta. Quem compartilha a
+tela inteira mostra o painel. Detalhe: [ARQUITETURA §23](ARQUITETURA.md).
 
 ## Reunião presencial (gravada no celular)
 Uma conversa sem chamada não passa pelo PC. Grave no celular e traga o arquivo:

@@ -15,7 +15,7 @@ Worker), mas desde 22/10/2026 a publicação não é usada: tudo fica local (ver
 - `docs/ARQUITETURA.md` — fonte da verdade: pipeline (§4), venvs (§5), falantes (§6), ata (§7),
   dados e retenção (§8), Worker (§10), **receitas (§11)**, /ata (§12), **armadilhas (§14)**,
   Raio-X calibrado (§17), celular (§18), modo treino (§19), marcar momento (§20), daily (§21),
-  intervencionista (§22).
+  intervencionista (§22), modo entrevista (§23).
   Não copiar daqui: ler lá.
 - `docs/MELHORIAS.md` — backlog e status por item. `docs/BRIEFING-V2.md` — requisitos R1–R9.
 - Skill `/ata`: `claude/skills/ata/SKILL.md` (junction em `~/.claude/skills/ata`).
@@ -64,6 +64,12 @@ não no principal (§5 e §14).
   O antigo (`embedding.onnx`) punha 48% da fala no grupo errado contra gabarito; o novo, 8%, no mesmo
   tempo. Não há gabarito de chamada em português: a conferência de ouvido do Pedro está pendente
   (`docs/MELHORIAS.md` §24). As atas anteriores a essa data têm a separação antiga.
+- **Modo entrevista desde 09/12/2026** (`local/entrevista.py`, `docs/ARQUITETURA.md` §23): resposta em ~2 s
+  num painel ao lado do Meet, com Claude em sessão viva e o ao vivo cortado por pausa. O dossiê de cada
+  entrevista fica em `local/entrevista/dossie.md`, **fora do git**, e é a única fonte de experiência, cargo e
+  número: escrever nele também o que o Pedro NÃO fez. Antes de dizer que o intervencionista ou a entrevista
+  "funcionam", ler o `intervencoes.jsonl` das últimas reuniões: em 04/12 e 08/12 foram 34 chamadas e 34
+  erros de conta sem ninguém ver.
 - Login padrão do wrangler desta máquina = conta pessoal (`docs/ARQUITETURA.md` §14); o
   `wrangler.toml` tem `account_id` fixo, então deploy com o login errado falha. Antes de afirmar algo
   sobre o que está no ar, conferir com `npx wrangler deployments list` e `GET /api/atas`.

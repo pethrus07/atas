@@ -79,6 +79,7 @@ atas/
 │   ├── pipeline.py            as etapas na ordem, idempotentes, registradas
 │   ├── ao_vivo.py             transcrição incremental durante a reunião (MVP, GPU)
 │   ├── intervencionista.py    lê o ao-vivo.md, filtro sem IA → Claude só leitura → cartão sem foco (§22)
+│   ├── entrevista.py          modo entrevista: turno por pausa → Claude em sessão viva → painel ao lado do Meet (§23)
 │   ├── analise_fala.py        Raio-X da fala + nota do Sinapse
 │   ├── legado.py              importa as atas soltas de antes da v2
 │   ├── celular.py             reunião presencial: arquivo do celular → sessão de um canal (§18)
@@ -97,7 +98,7 @@ atas/
 │   ├── wrangler.toml          conta FIXADA, D1, cron, ambiente homolog
 │   ├── package.json + test/   só para os testes (Miniflare); o deploy não tem build
 ├── claude/skills/ata/         a skill /ata (junction em ~/.claude/skills/ata)
-├── tests/                     pytest: 268 testes (8 lentos: fumaça, gravação, celular e atalho reais, e os 2 da separação com os modelos de verdade; -m lento)
+├── tests/                     pytest: 360 testes (8 lentos: fumaça, gravação, celular e atalho reais, e os 2 da separação com os modelos de verdade; -m lento)
 ├── atas-salvas/               FORA DO GIT — uma pasta por reunião (§8)
 ├── fala-analise/              FORA DO GIT — histórico e painel do Raio-X
 └── docs/                      este arquivo + BRIEFING-V2.md
@@ -1230,8 +1231,13 @@ dadas ao vivo contra a ata.
   a mesma, some sozinho e com um clique.
 
 **Limites conhecidos.**
-- **Não usado numa reunião real ainda.** O filtro foi medido em transcrição real, mas o que é "útil" só o Pedro
-  diz: calibrar teto, intervalo e gatilhos com o `intervencoes.jsonl` das primeiras reuniões.
+- **Uso real, lido em 09/12/2026** (os `intervencoes.jsonl` de 10 reuniões, de 03/11 a 08/12): 126 chamadas.
+  Nas 7 primeiras reuniões, 92 chamadas, 64 cartões, 4 a 13 s por chamada. Nas 3 últimas (04/12 e as duas de
+  08/12), **34 chamadas e 34 erros**: limite da conta em 04/12 e login vencido em 08/12, com a outra conta
+  livre. Desde 09/12 a chamada tenta as contas de `config.contas_claude` e lembra a que respondeu
+  (`_CONTA_BOA`). Dois gatilhos gastavam o teto à toa: o projeto **"Ágora" disparava com a palavra "agora"**
+  (mais de 30 chamadas; consertado com `_NOME_COMUM`) e prazos de conversa ("na segunda", "próxima semana"),
+  que seguem valendo e pedem calibração. O que é "útil" só o Pedro diz.
 - Numa reunião longa e conversada como a de 19/10, o teto de 20 acaba antes da metade; perguntas do cliente
   dominam. Subir o teto custa cota; filtrar mais pode perder a pergunta que importa.
 - Atraso de 40–60 s: serve para "já que você perguntou, deixa eu ver…", não para resposta instantânea.
@@ -1239,3 +1245,87 @@ dadas ao vivo contra a ata.
   sem separação de vozes no ao vivo, "Participante" pode ser qualquer um do outro lado.
 - A fonte é conferida por existência do arquivo, não pelo conteúdo: o fato pode estar errado no arquivo certo.
 - O cartão vai para o monitor principal (o do notebook), não necessariamente o da chamada.
+
+## 23 · Modo entrevista (09/12/2026)
+
+Pedido do Pedro no dia da entrevista da Phenosync: "respostas mais rápidas para responder as perguntas da
+entrevista", num painel **ao lado do Meet**. O intervencionista (§22) não atende: 40 a 60 s da fala ao cartão,
+e a pergunta com "você" só dispara depois que ele começa a responder. O modo entrevista troca as três peças
+lentas. Código em `local/entrevista.py` e no modo "pausa" de `local/ao_vivo.py`; janela em
+`app.py::_ligar_entrevista/_evento_entrevista/_desligar_entrevista`; testes em `tests/test_entrevista.py` (92).
+
+```
+gravador escreve mic.pcm e loop.pcm a cada 100 ms
+  → AoVivo(modo="pausa"): a cada 0,15 s olha o pendente de cada canal; Silero acha a fala; 0,55 s de
+    silêncio fecha a fala → Whisper (turbo na chamada, small no microfone) → uma linha por fala
+  → Entrevista (thread, 0,1 s): junta as falas num TURNO do entrevistador; espera ele calar 0,8 s;
+    portão sem IA (pergunta, pedido ou interrogativo no começo da frase)
+  → ClaudeVivo: UM `claude -p --input-format stream-json` de pé a entrevista inteira, haiku, esforço low,
+    sem ferramentas, dossiê no prompt de sistema; a resposta volta aos pedaços
+  → Painel (Toplevel escuro, terço direito do monitor principal): resposta atual em cima, anteriores embaixo
+  → intervencoes.jsonl, evento "entrevista", com o atraso medido
+```
+
+**Na janela.** Em "Mais opções", **Entrevista (respostas num painel ao lado do Meet)**, só com GPU, desligada
+por padrão, exclusiva com o intervencionista. Liga o ao vivo no modo pausa. Na gravação, a linha discreta diz
+"Entrevista ligada · N respostas · última em X s". **Ctrl+Alt+R** (`entrevista.atalho`, segundo
+`RegisterHotKey`, id próprio) ou o link do painel pede resposta na hora ao que o entrevistador acabou de
+dizer, mesmo sem cara de pergunta. Fechar o painel só minimiza.
+
+**Corte por pausa** (`ao_vivo.cortar_por_pausa`, função pura). Devolve quanto consumir do pendente, o trecho a
+transcrever e se a pessoa ainda fala. Fala sem pausa por mais de 12 s é cortada na maior brecha (ou seco).
+A transcrição da fala curta roda com `temperature=0` (sem a escada de temperaturas) e descarta trecho com
+taxa de compressão acima de 2,2: no ensaio o turbo devolveu "10, 12, 12, 12, 13…" para 2,5 s de ruído. O
+modo "janela" (30 s) continua o padrão do ao vivo comum e do intervencionista.
+
+**O turno** (`Entrevista._turno`). As falas do outro lado desde a última resposta do Pedro, até 8 s de
+silêncio para trás e 90 s no total. Fala do Pedro com menos de 4 palavras ("uhum") ou que começa antes do fim
+da pergunta (por cima, ou eco do alto-falante) não fecha o turno. Se a pergunta continua depois de respondida,
+o turno cresce e a resposta é refeita **no mesmo item do painel**. Se o Pedro já começou a responder, nada é
+chamado (só o atalho).
+
+**O portão** (`parece_pergunta`). Frase com "?" que não seja tique de confirmação nem só cumprimento ("tudo
+bem?", "está me ouvindo?"); pedido ("me conta…", "fala um pouco sobre…", "já trabalhou com…"); ou frase que
+começa por interrogativo, porque o Whisper nem sempre põe o "?". Olha o **fim** do turno: explicação comprida
+da empresa que termina em pergunta passa. O Claude ainda pode devolver "—" (não era pergunta) e nada aparece.
+
+**O Claude vivo** (`ClaudeVivo`). Na abertura tenta cada conta de `config.contas_claude` com uma mensagem de
+teste e fica com a primeira que responde; faz um ensaio de pergunta para gastar a primeira resposta lenta
+(~4 s) antes de a entrevista começar. Erro de conta, processo que cai ou 25 s sem resposta fecham a sessão; a
+pergunta seguinte reabre, começando pela conta que já funcionou. Uma falha é tentada de novo uma vez.
+
+**O dossiê** (`local/entrevista/dossie.md`, **fora do git**; outro caminho em `entrevista.dossie`). Texto
+livre: a vaga, a empresa, os fatos do Pedro e o que ele NÃO fez. A linha `Termos: a, b, c` vira `hotwords`
+do Whisper. Regra 3 do CLAUDE.md do jeito que cabe aqui: experiência, cargo, data e número só do dossiê;
+pergunta técnica o modelo responde com o que sabe; o que o dossiê não diz (salário, disponibilidade) vira a
+estrutura da resposta, nunca um número. Sem dossiê o painel avisa e só responde o que for técnico.
+
+**Config** (`entrevista` no `config.json`, tudo opcional): `modelo` haiku · `esforco` low · `idioma` pt ·
+`ao_vivo_modelo` large-v3-turbo · `dossie` · `silencio_s` 0,8 · `min_palavras` 4 · `max_chamadas` 150 ·
+`timeout_s` 25 · `atalho` ctrl+alt+r · `termos` [].
+
+**Medido em 09/12/2026.**
+- **Claude vivo** (dossiê de ~4 mil tokens, 4 perguntas por modelo): haiku com esforço low, 1º texto em 0,9 a
+  1,5 s e fim em 1,4 a 2,0 s; haiku sem esforço, 2,3 a 2,8 s; sonnet low, 2,3 a 4,5 s. A primeira pergunta
+  depois do teste levou ~4 s nos três. O `claude -p` por pergunta do intervencionista leva 4 a 13 s.
+- **Corte por pausa** (150 s de reunião real de 08/12 tocados em tempo real, dois canais): small, 38 falas,
+  texto escrito 0,95 s depois do fim da fala (mediana), p90 1,28 s; turbo, 35 falas, 1,38 s, p90 1,84 s. O
+  turbo ouviu "CPF, CNPJ" e "Escolher a janela" onde o small ouviu "CPF100PJ" e "Mers, colhei a janela":
+  ficou o turbo na chamada.
+- **Ponta a ponta** (voz sintética de entrevistador com 7 falas, Claude e painel de verdade): do fim da
+  pergunta ao 1º texto, **mediana 2,13 s, pior 2,26 s**; 7 chamadas, US$ 0,005. O cumprimento "Oi Pedro,
+  tudo bem?" não ganhou resposta; "Lambda" transcrito como "Mando" foi entendido pelo contexto.
+- **Janela de verdade** (gravador real, 24 s, pasta temporária, sem gerar ata): "Ouvindo" em ~7 s, painel de
+  pé, atalho registrado, 34 termos, e tudo desligado no Parar.
+
+**Limites conhecidos.**
+- Primeira entrevista real em 09/12/2026, às 10:00 (Phenosync). Até a leitura do `intervencoes.jsonl` dela,
+  o que está medido é ensaio: voz sintética é mais limpa que chamada de verdade.
+- ~2 s é o piso deste desenho: 0,55 s de pausa + ~0,7 s de Whisper + ~0,9 s do Claude. Baixar a pausa corta
+  a pergunta no meio da frase.
+- O painel abre no monitor principal e fica sempre por cima; quem compartilha a tela inteira mostra o painel.
+- Fones: o canal da chamada é o alto-falante padrão. Som do Meet saindo por outro dispositivo não é ouvido.
+- O dossiê é escrito à mão (pelo Claude, a pedido) antes de cada entrevista; fato errado nele vira resposta
+  errada com cara de certa.
+- O portão sem IA perde pergunta sem "?", sem pedido e sem interrogativo no começo ("E a parte de banco de
+  dados"). O Ctrl+Alt+R cobre.
